@@ -25,6 +25,8 @@ test("public configuration generates independent Codex and generic-host routes w
   assert.ok(hooks.UserPromptSubmit[0].hooks[0].command.includes("on-user-prompt.mjs"));
   assert.ok(hooks.Stop[0].hooks[0].command.includes("on-stop.mjs"));
   for (const phase of ["PreCompact", "PostCompact"]) assert.ok(hooks[phase][0].hooks[0].command.includes("on-compaction.mjs"));
+  for (const phase of ["PreCompact", "PostCompact"]) assert.ok(hooks[phase][0].hooks[0].command.includes("on-compaction.mjs"));
+  assert.ok(existsSync(join(record.plugin_directory,"hooks/on-compaction.mjs")));
   assert.ok(existsSync(join(record.plugin_directory,"hooks/on-stop.mjs")));
   assert.ok(existsSync(join(record.plugin_directory,"hooks/on-compaction.mjs")));
   assert.deepEqual(JSON.parse(readFileSync(join(record.plugin_directory,".mcp.json"),"utf8")).mcpServers.xmi.env_vars,["CODEX_HOME"]);

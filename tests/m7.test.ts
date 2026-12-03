@@ -1,19 +1,19 @@
-import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import assert from "node:assert/strict";
-import {createHash} from "node:crypto";
-import {readFileSync, readdirSync, rmSync} from "node:fs";
-import {Client} from "@modelcontextprotocol/sdk/client/index.js";
-import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
-import {ElicitRequestSchema} from "@modelcontextprotocol/sdk/types.js";
-import {CompletenessService} from "../packages/core/completeness-service.ts";
-import {SolutionService} from "../packages/core/solution-service.ts";
-import {fingerprint, schemaValidators} from "../packages/core/validation.ts";
-import {HANDOFF_CONTRACT_VERSION, importForConsumer, XSpecService, XSPEC_PACKAGE_FILES} from "../packages/core/xspec-service.ts";
-import type {CompiledArtifact, XSpecDocument} from "../packages/core/xspec-service.ts";
-import type {DeliveryMode, Item, Project} from "../packages/shared-types/domain.ts";
-import {inputs, metadata} from "../apps/mcp-server/contracts.ts";
-import {createXmiServer, toolDescriptors} from "../apps/mcp-server/server.ts";
-import type {ProjectService} from "../packages/core/project-service.ts";
+import { createHash } from "node:crypto";
+import { readdirSync,readFileSync,rmSync } from "node:fs";
+import test from "node:test";
+import { inputs,metadata } from "../apps/mcp-server/contracts.ts";
+import { createXmiServer,toolDescriptors } from "../apps/mcp-server/server.ts";
+import { CompletenessService } from "../packages/core/completeness-service.ts";
+import type { ProjectService } from "../packages/core/project-service.ts";
+import { SolutionService } from "../packages/core/solution-service.ts";
+import { fingerprint,schemaValidators } from "../packages/core/validation.ts";
+import type { CompiledArtifact,XSpecDocument } from "../packages/core/xspec-service.ts";
+import { HANDOFF_CONTRACT_VERSION,importForConsumer,XSPEC_PACKAGE_FILES,XSpecService } from "../packages/core/xspec-service.ts";
+import type { DeliveryMode,Item,Project } from "../packages/shared-types/domain.ts";
 
 const now = "2026-09-17T09:00:00.000Z";
 const source = {type: "owner_action" as const, ref: "fixture:m7-owner"};
@@ -351,7 +351,8 @@ test("M7 MCP surface adds the three documented tools and export is write+destruc
   for (const name of ["xmi_xspec_compile", "xmi_xspec_validate", "xmi_export_package"] as const) assert.ok(metadata[name]);
   // 17 since F-9 added the Owner withdrawal tool for a mode-risk override. The M7 assertion above
   // still checks exactly the three contracts it owns; only the surface total moved.
-  assert.equal(toolDescriptors.filter(tool => !["xmi_prototype_preview", "xmi_prototype_export", "xmi_blueprint_binding_refresh", "xmi_finalize"].includes(tool.name)).length, 28);
+  assert.equal(toolDescriptors.filter(tool => !["xmi_prototype_preview", "xmi_prototype_export", "xmi_blueprint_binding_refresh", "xmi_finalize",
+    "xmi_confirmed_item_type_correct", "xmi_generate_xspec"].includes(tool.name)).length, 28);
   assert.equal(metadata.xmi_xspec_compile.write, false);
   assert.equal(metadata.xmi_xspec_validate.write, false);
   assert.equal(metadata.xmi_export_package.write, true);

@@ -1,21 +1,23 @@
-import {createHash} from "node:crypto";
-import {z} from "zod";
-import {readPending,sessionPattern} from "./adapter.ts";
-import {readSingle} from "./single.ts";
-import {checkReviewDisplay} from "./display-check.ts";
-import {codexReviewPaths} from "./host-paths.ts";
-import {readPrototypeReview} from "./prototype.ts";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { readPending,sessionPattern } from "./adapter.ts";
+import { consumeAutomaticCloseout } from "./automatic-closeout-continuation.ts";
+import { checkReviewDisplay } from "./display-check.ts";
+import { codexReviewPaths } from "./host-paths.ts";
+import { readPrototypeReview } from "./prototype.ts";
+import { readSingle } from "./single.ts";
 
 const stopEventSchema=z.object({hook_event_name:z.literal("Stop"),session_id:z.string().regex(sessionPattern),
   stop_hook_active:z.boolean().optional(),last_assistant_message:z.string().max(1024*1024).nullable().optional(),
   transcript_path:z.string().nullable().optional()});
 
-/** Read-only preflight. A match never grants, confirms or commits a review. */
+/** Preflight never grants, confirms or commits a product review. */
 export function processStopPreflight(input:unknown,directory:string,sessionDirectory:string):Record<string,unknown>{
   const event=stopEventSchema.parse(input),single=readSingle(directory,event.session_id),module=readPending(directory,event.session_id);
   const prototype=readPrototypeReview(directory,event.session_id);
   const pending=single?.status==="PENDING"?single:module?.status==="PENDING"?module:prototype?.status==="PENDING"?prototype:undefined;
-  if(!pending)return {};
+  if(!pending)return event.stop_hook_active || [single,module,prototype].some(row=>row?.status==="GRANTED") ? {} :
+    consumeAutomaticCloseout(directory,event.session_id);
   const heading="review_heading" in pending?pending.review_heading:"## "+pending.review.module+"：模块确认清单\n";
   let reason:string;
   if(typeof event.last_assistant_message==="string"){

@@ -1,10 +1,10 @@
-import {existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
-import {requireCondition} from "../../packages/core/errors.ts";
-import {fingerprint} from "../../packages/core/validation.ts";
-import type {CompiledArtifact} from "../../packages/core/xspec-service.ts";
-import {projectDirectory, projectPath} from "../../packages/storage/project-files.ts";
-import {SqliteProjectStore} from "../../packages/storage/sqlite.ts";
+import { existsSync,lstatSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,renameSync,rmdirSync,unlinkSync,writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { requireCondition } from "../../packages/core/errors.ts";
+import { fingerprint } from "../../packages/core/validation.ts";
+import type { CompiledArtifact } from "../../packages/core/xspec-service.ts";
+import { projectDirectory,projectPath } from "../../packages/storage/project-files.ts";
+import { SqliteProjectStore } from "../../packages/storage/sqlite.ts";
 
 function verifyPackage(directory: string, artifact: CompiledArtifact) {
   const expected = artifact.files.map(file => file.path).sort();
@@ -28,11 +28,12 @@ export function openPrototypeConfirmationStore(directory: string) {
   return new SqliteProjectStore(path);
 }
 
-export function publishPrototypeExport(directory: string, artifact: CompiledArtifact): string {
+export function publishPrototypeExport(directory: string, artifact: CompiledArtifact,
+  prefix: "DreamKids-XSpec" | "XMi-Auto-XSpec" = "DreamKids-XSpec"): string {
   // The host supplies this directory; the draft and chat reply cannot choose a path.
   const root = exportRoot(directory);
   const digest = fingerprint(artifact.files.map(({path, sha256}) => [path, sha256]));
-  const target = projectPath(root, "DreamKids-XSpec-" + digest.slice(0, 32));
+  const target = projectPath(root, prefix + "-" + digest.slice(0, 32));
   if (existsSync(target)) {
     verifyPackage(target, artifact);
     return target;

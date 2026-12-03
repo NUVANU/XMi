@@ -1,24 +1,24 @@
-import test from "node:test";
-import type { TestContext } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { ElicitResult } from "@modelcontextprotocol/sdk/types.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import type { ElicitResult } from "@modelcontextprotocol/sdk/types.js";
-import { Ajv2020 } from "ajv/dist/2020.js";
-import { createXmiServer, toolDescriptors } from "../apps/mcp-server/server.ts";
-import { outputs, metadata } from "../apps/mcp-server/contracts.ts";
+import type { TestContext } from "node:test";
+import test from "node:test";
+import { processUserPrompt } from "../apps/local-module-review/hook.ts";
 import type { ToolName } from "../apps/mcp-server/contracts.ts";
+import { metadata,outputs } from "../apps/mcp-server/contracts.ts";
+import { fitsNativeReview,nativeItemReview,splitReviewText } from "../apps/mcp-server/item-review.ts";
+import { createXmiServer,toolDescriptors } from "../apps/mcp-server/server.ts";
 import { ProjectService } from "../packages/core/project-service.ts";
+import { itemFingerprint,modeFingerprint } from "../packages/core/validation.ts";
 import { MemoryProjectStore } from "../packages/storage/memory.ts";
-import { itemFingerprint, modeFingerprint } from "../packages/core/validation.ts";
-import { nativeItemReview, splitReviewText, fitsNativeReview } from "../apps/mcp-server/item-review.ts";
-import {processUserPrompt} from "../apps/local-module-review/hook.ts";
 
 const source = {type: "conversation_turn", ref: "fixture:owner-answer"};
 const create = {schema_version: "0.1.0", title: "MCP test", initial_idea: "Track appointments",
@@ -90,7 +90,7 @@ test("M2 discovery advertises exact narrow, typed tools with explicit safety hin
   assert.equal(listed.tools.length, 26); // Deferred reviewer prototypes are absent from the default catalog.
   assert.deepEqual(listed.tools.map((d) => d.name).sort(), Object.keys(metadata)
     .filter(name => !["xmi_spec_review_start", "xmi_spec_review_status", "xmi_prototype_preview", "xmi_prototype_export",
-      "xmi_blueprint_binding_refresh", "xmi_finalize"].includes(name)).sort());
+      "xmi_blueprint_binding_refresh", "xmi_finalize", "xmi_confirmed_item_type_correct", "xmi_generate_xspec"].includes(name)).sort());
   for (const tool of listed.tools) {
     assert.equal(tool.inputSchema.type, "object");
     assert.equal(tool.inputSchema.additionalProperties, false);
@@ -231,7 +231,7 @@ test("paged rejection shows every field, retains provenance and commits exactly 
   const statement = "保留完整业务规则与关系。".repeat(100);
   const p = service.create({title: "Long rejection", idea: "Initial vision", source_ref: source, idempotency_key: "seed"});
   projectId = p.project_id;
-  const links = Array.from({length: 19}, (_, i) => "REQ-EAMI-LINK-" + i);
+  const links = Array.from({length: 19}, (_, i) => "REQ-SYNTHETIC-LINK-" + i);
   const tags = ["module:第一阶段完整设计与验收", "module:第一阶段整体设计复核"];
   service.execute({project_id: projectId, expected_version: 1, idempotency_key: "linked-long",
     command: {kind: "CANDIDATE_EXTRACTED", candidate: {id: "CONSTRAINT-LONG", type: "constraint",

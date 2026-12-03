@@ -1,12 +1,12 @@
-import type { DeliveryMode, Item, Project, RiskOverrideResolution } from "../shared-types/domain.ts";
-import { fingerprint } from "./validation.ts";
-import { WEB_MICRO_SAAS_V0_RULES, DIGITAL_GAME_V0_RULES, dataIsolationRule } from "./profile-rules.ts";
-import type { ApplicabilityKey, ProfileArea, ProfileRule } from "./profile-rules.ts";
-import { riskContext, unsafeExclusionItems } from "./risk-context.ts";
+import type { DeliveryMode,Item,Project,RiskOverrideResolution } from "../shared-types/domain.ts";
+import { paymentScope } from "./payment-scope.ts";
+import type { ApplicabilityKey,ProfileArea,ProfileRule } from "./profile-rules.ts";
+import { DIGITAL_GAME_V0_RULES,WEB_MICRO_SAAS_V0_RULES,dataIsolationRule } from "./profile-rules.ts";
+import { riskContext,unsafeExclusionItems } from "./risk-context.ts";
+import { explicitlyExcludesScope,hasAccountOrPrivateScope,hasExternalIntegrationScope,hasOnlineGameScope } from "./scope-exclusions.ts";
 import { assessFeasibility } from "./solution-feasibility.ts";
 import { solutionBlockingInputs } from "./solution-options.ts";
-import { paymentScope } from "./payment-scope.ts";
-import {explicitlyExcludesScope, hasAccountOrPrivateScope, hasExternalIntegrationScope, hasOnlineGameScope} from "./scope-exclusions.ts";
+import { fingerprint } from "./validation.ts";
 
 const ranks: Record<DeliveryMode, number> = {FAST_VALIDATION: 0, FAST_DEVELOPMENT: 1, PRODUCT_GRADE: 2};
 const targets: Record<DeliveryMode, "PROTOTYPE_READY" | "BUILD_READY" | "PRODUCT_SPEC_READY"> = {
@@ -49,7 +49,8 @@ export type M7ReadinessEvidence = {
 export type M8AuditEvidence = {
   audit_run_id: string | null;
   audit_status: "PASS" | "BLOCKING" | "UNAVAILABLE";
-  isolation_status: "BOUNDED_SNAPSHOT_FALLBACK" | "WINDOWS_APPCONTAINER_AND_TOOL_FREE_HOST" | "UNAVAILABLE";
+  isolation_status: "BOUNDED_SNAPSHOT_FALLBACK" | "WINDOWS_APPCONTAINER_AND_TOOL_FREE_HOST" |
+    "CODEX_APP_SERVER_NO_ENVIRONMENT_OR_TOOLS" | "UNAVAILABLE";
   assurance_level: "BASIC_SELF_CHECK" | "INDEPENDENT_SPEC_REVIEW" | "INDEPENDENT_PRODUCT_AUDIT" | null;
   blocking_finding_count: number;
 };

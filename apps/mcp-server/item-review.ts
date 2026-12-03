@@ -1,7 +1,23 @@
 import { requireCondition } from "../../packages/core/errors.ts";
-import { fingerprint } from "../../packages/core/validation.ts";
+import { fingerprint,itemFingerprint } from "../../packages/core/validation.ts";
+import type { Project } from "../../packages/shared-types/domain.ts";
+import type { Input } from "./contracts.ts";
 
 export type ReviewForm = {message: string; title: string; field: "read" | "approve"};
+
+export function isUnchangedItemConfirmation(project: Project, request: Input<"xmi_item_confirm">): boolean {
+  if (request.project_id !== project.project_id || request.expected_version !== project.model_version) return false;
+  const item = project.items.find(item => item.id === request.item_id);
+  if (item?.status !== "CONFIRMED" || item.version !== request.item_version || itemFingerprint(item) !== request.fingerprint) return false;
+  if (item.blueprint_detail) {
+    const disposition = item.blueprint_detail.owner_disposition;
+    return !request.selected_option_id && ((disposition === "APPROVED" && request.solution_disposition === "APPROVE_BLUEPRINT") ||
+      (disposition === "DELEGATED_TO_XDEV" && request.solution_disposition === "DELEGATE_WITHIN_BLUEPRINT"));
+  }
+  if (request.solution_disposition) return false;
+  const selected = item.decision_detail?.owner_selection;
+  return item.decision_detail ? !!selected && (request.selected_option_id ?? selected) === selected : !request.selected_option_id;
+}
 
 export function fitsNativeReview(message: string) {
   return Array.from(message).length <= 1000 && message.split("\n").length <= 18;

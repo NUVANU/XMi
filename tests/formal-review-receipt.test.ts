@@ -1,17 +1,17 @@
-import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import assert from "node:assert/strict";
-import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
-import {tmpdir} from "node:os";
-import {Client} from "@modelcontextprotocol/sdk/client/index.js";
-import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
-import {createXmiServer} from "../apps/mcp-server/server.ts";
-import {buildReviewBundle} from "../packages/core/spec-review-service.ts";
-import {AuditService} from "../packages/core/audit-service.ts";
-import {formalReviewBinding, FormalReviewReceipts} from "../apps/mcp-server/formal-review-receipt.ts";
-import {formalReviewAnchors} from "../apps/mcp-server/formal-review-anchors.ts";
-import {compactFormalMaterial, expandFormalMaterial} from "../packages/core/formal-review-material.ts";
-import {reviewProject, reviewProjectService} from "./fixtures/spec-review-project.ts";
+import { mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { formalReviewAnchors } from "../apps/mcp-server/formal-review-anchors.ts";
+import { formalReviewBinding,FormalReviewReceipts } from "../apps/mcp-server/formal-review-receipt.ts";
+import { createXmiServer } from "../apps/mcp-server/server.ts";
+import { AuditService } from "../packages/core/audit-service.ts";
+import { compactFormalMaterial,expandFormalMaterial } from "../packages/core/formal-review-material.ts";
+import { buildReviewBundle } from "../packages/core/spec-review-service.ts";
+import { reviewProject,reviewProjectService } from "./fixtures/spec-review-project.ts";
 
 test("formal receipt is authenticated and bound to the project, version and exact snapshot", async t => {
   const directory = mkdtempSync(join(tmpdir(), "xmi-formal-receipt-"));
@@ -29,6 +29,10 @@ test("formal receipt is authenticated and bound to the project, version and exac
     {code: "FORMAL_REVIEW_RECEIPT_BINDING"});
   assert.throws(() => receipts.publish(value, bundle, () => ({...p, model_version: p.model_version + 1}), projects),
     {code: "SPEC_REVIEW_STALE"});
+  assert.throws(() => receipts.publish(value, {...bundle, policy_sha256: hash}, () => p, projects),
+    {code: "FORMAL_REVIEW_POLICY_CHANGED"});
+  assert.throws(() => receipts.publish(value, {...bundle, material: bundle.material + " altered"}, () => p, projects),
+    {code: "SPEC_REVIEW_BUNDLE_INVALID"});
   assert.equal(receipts.read(p, projects), null);
   receipts.publish(value, bundle, () => p, projects);
   assert.deepEqual(receipts.read(p, projects), value);
@@ -50,6 +54,7 @@ test("formal receipt is authenticated and bound to the project, version and exac
     const result = await client.callTool({name: "xmi_readiness_evaluate", arguments: {
       schema_version: "0.1.0", project_id: p.project_id, expected_version: p.model_version,
     }});
+    assert.ok(!result.isError, JSON.stringify(result.structuredContent));
     return result.structuredContent as {data: {audit: ReturnType<AuditService["run"]>; readiness: {
       mode_gates: {gate: number; status: string}[]; hard_gates: {gate: number; status: string}[]}}};
   };

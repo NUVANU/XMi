@@ -1,16 +1,17 @@
-import {readdirSync, realpathSync, statSync} from "node:fs";
-import {basename, delimiter, dirname, isAbsolute, join} from "node:path";
+import { readdirSync,realpathSync,statSync } from "node:fs";
+import { basename,delimiter,dirname,isAbsolute,join } from "node:path";
 
 const releaseDirectory = /^[a-f0-9]{16}$/iu;
 const samePath = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 
 export function reviewCodexExecutable(configured: string, searchPath = process.env.PATH ?? ""): string | undefined {
-  if (!isAbsolute(configured) || !samePath(basename(configured), "codex.exe")) return;
+  if (!isAbsolute(configured) || !samePath(basename(configured), process.platform === "win32" ? "codex.exe" : "codex")) return;
   const available = (path: string) => {
     try {return statSync(path).isFile() ? realpathSync.native(path) : undefined;}
     catch {return undefined;}
   };
   const pinned = available(configured);
+  if (process.platform !== "win32") return pinned;
   if (!releaseDirectory.test(basename(dirname(configured)))) return pinned;
   const root = dirname(dirname(configured));
   let canonicalRoot: string;

@@ -1,16 +1,16 @@
-import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import assert from "node:assert/strict";
-import {randomUUID} from "node:crypto";
-import {existsSync, readFileSync, rmSync} from "node:fs";
-import {resolve, sep} from "node:path";
-import {Client} from "@modelcontextprotocol/sdk/client/index.js";
-import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
-import {ElicitRequestSchema} from "@modelcontextprotocol/sdk/types.js";
-import {createXmiServer} from "../apps/mcp-server/server.ts";
-import {outputs} from "../apps/mcp-server/contracts.ts";
-import type {ToolName} from "../apps/mcp-server/contracts.ts";
-import {canonical} from "../packages/core/validation.ts";
-import {reviewProjectService} from "./fixtures/spec-review-project.ts";
+import { randomUUID } from "node:crypto";
+import { existsSync,readFileSync,rmSync } from "node:fs";
+import { resolve,sep } from "node:path";
+import test from "node:test";
+import type { ToolName } from "../apps/mcp-server/contracts.ts";
+import { outputs } from "../apps/mcp-server/contracts.ts";
+import { createXmiServer } from "../apps/mcp-server/server.ts";
+import { canonical } from "../packages/core/validation.ts";
+import { reviewProjectService } from "./fixtures/spec-review-project.ts";
 
 for (const approve of [false, true]) test(`default XSpec delivery needs only exact export consent (${approve}) and no reviewer setup`, async t => {
   const seeded = reviewProjectService(), server = createXmiServer(seeded.service);
@@ -33,6 +33,10 @@ for (const approve of [false, true]) test(`default XSpec delivery needs only exa
   assert.equal(tools.length, 26);
   assert.equal(tools.some(tool => tool.name.startsWith("xmi_spec_review_")), false);
   const instructions = client.getInstructions()!;
+  assert.match(instructions, /Carry over documented native behavior such as payment statuses/);
+  assert.match(instructions, /Missing evidence goes to verification of the existing contract first/);
+  assert.match(instructions, /read the exact relevant confirmed requirements, exclusions, and acceptance criteria/);
+  assert.match(instructions, /ask only about the unresolved difference/);
   assert.match(instructions, /Independent document rereview runs automatically after local audit passes/);
   assert.match(instructions, /A genuine numbered handling reply itself confirms/);
   assert.match(instructions, /Reuse unchanged confirmed decisions as context, and batch only pending actions and substantive changes/);

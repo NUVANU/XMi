@@ -1,28 +1,28 @@
-import test from "node:test";
-import type {TestContext} from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import assert from "node:assert/strict";
-import {appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
-import {join, resolve, sep} from "node:path";
-import {tmpdir} from "node:os";
-import {Client} from "@modelcontextprotocol/sdk/client/index.js";
-import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
-import {ElicitRequestSchema} from "@modelcontextprotocol/sdk/types.js";
-import {DocumentReviewRunner} from "../apps/mcp-server/document-review.ts";
-import {createXmiServer} from "../apps/mcp-server/server.ts";
-import {inputs, outputs, metadata} from "../apps/mcp-server/contracts.ts";
-import {documentPageCommand, missingDocumentPage, numberedDocumentPages} from "../apps/mcp-server/document-pages.ts";
-import {observeNativeReview} from "../apps/mcp-server/native-spec-review.ts";
-import {buildReviewBundle} from "../packages/core/spec-review-service.ts";
-import {assessDocumentFindings, collectDocumentReview, documentReviewFocus, documentReviewMaterial, documentReviewStatusSchema} from "../packages/core/document-review.ts";
-import {canonical} from "../packages/core/validation.ts";
-import {SqliteSpecReviewStore} from "../packages/storage/spec-review-store.ts";
-import {reviewProject, reviewProjectService} from "./fixtures/spec-review-project.ts";
-import {documentDelivery, documentReviewSummarySchema, unavailableDocumentReview} from "../packages/core/document-delivery.ts";
-import {XSpecService} from "../packages/core/xspec-service.ts";
-import {saveIssueDispositions} from "../apps/local-module-review/issue-dispositions.ts";
-import {randomUUID} from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { appendFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join,resolve,sep } from "node:path";
 
+import type { TestContext } from "node:test";
+import test from "node:test";
+import { saveIssueDispositions } from "../apps/local-module-review/issue-dispositions.ts";
+import { inputs,metadata,outputs } from "../apps/mcp-server/contracts.ts";
+import { documentPageCommand,missingDocumentPage,numberedDocumentPages } from "../apps/mcp-server/document-pages.ts";
+import { DocumentReviewRunner } from "../apps/mcp-server/document-review.ts";
+import { observeNativeReview } from "../apps/mcp-server/native-spec-review.ts";
+import { createXmiServer } from "../apps/mcp-server/server.ts";
+import { documentDelivery,documentReviewSummarySchema,unavailableDocumentReview } from "../packages/core/document-delivery.ts";
+import { assessDocumentFindings,collectDocumentReview,documentReviewFocus,documentReviewMaterial,documentReviewStatusSchema } from "../packages/core/document-review.ts";
+import { buildReviewBundle } from "../packages/core/spec-review-service.ts";
+import { canonical } from "../packages/core/validation.ts";
+import { XSpecService } from "../packages/core/xspec-service.ts";
 
+import { SqliteSpecReviewStore } from "../packages/storage/spec-review-store.ts";
+import { reviewProject,reviewProjectService } from "./fixtures/spec-review-project.ts";
 
 const session = "00000000-0000-4000-8000-000000000001", child = "00000000-0000-4000-8000-000000000002";
 const line = (v: unknown) => JSON.stringify(v) + "\n";
@@ -78,12 +78,26 @@ test("incremental scope uses confirmed changes, related acceptance, and open blo
 });
 
 test("only grounded current acceptance choices enter Owner review; verification and advice remain visible", () => {
-  const project = reviewProject(), bundle = buildReviewBundle(project);
+  const project = reviewProject();
+  project.open_questions.push({id: "ASK-RETRY", question: "Should a failed save be retried automatically?", status: "OPEN",
+    priority: "P2", reason: "Open in the approved delivery", affected_ids: ["REQ-REVIEW"]});
+  project.open_questions.push({id: "ASK-OTHER", question: "Should public notes show a title?", status: "OPEN",
+    priority: "P2", reason: "Another delivery", affected_ids: ["DATA-REVIEW"]});
+  const bundle = buildReviewBundle(project);
   const raw = response(project), req = raw.findings[0]!;
   const affected_ids = ["REQ-REVIEW"], basis = {item_id: "REQ-REVIEW", quote: "Save a note and reload it."};
   const finding = {...req, affected_ids, severity: "WARNING"};
   const responseValue = collectDocumentReview(bundle, undefined, {...raw, findings: [
-    {...finding, id: "YES", delivery_impact: {kind: "PRODUCT_CHOICE", criterion_id: "AC-REVIEW", impact: "Users choose whether a failed save is retried automatically."}},
+    {...finding, id: "YES", delivery_impact: {kind: "PRODUCT_CHOICE", criterion_id: "AC-REVIEW",
+      decision_id: "ASK-RETRY", impact: "Users choose whether a failed save is retried automatically.", basis}},
+    {...finding, id: "OUTSIDE-DELIVERY", delivery_impact: {kind: "PRODUCT_CHOICE", criterion_id: "AC-REVIEW",
+      impact: "Introduce payments and an expiration ledger.", basis}},
+    {...finding, id: "UNRELATED-QUESTION", delivery_impact: {kind: "PRODUCT_CHOICE", criterion_id: "AC-REVIEW",
+      decision_id: "ASK-OTHER", impact: "Introduce payments and an expiration ledger.", basis}},
+    {...finding, id: "ACTUAL-GAP", severity: "BLOCKING", delivery_impact: {kind: "PRODUCT_CHOICE", criterion_id: "AC-REVIEW",
+      decision_id: "DOES-NOT-EXIST", impact: "Verify that the dependency can return its existing failure state.", basis}},
+    {...finding, id: "NO-BASIS", delivery_impact: {kind: "PRODUCT_CHOICE", criterion_id: "AC-REVIEW", impact: "Add an unrelated account dashboard."}},
+    {...finding, id: "WRONG-BASIS", delivery_impact: {kind: "PRODUCT_CHOICE", criterion_id: "AC-REVIEW", impact: "Redesign the whole storage lifecycle.", basis: {...basis, quote: "Use a new database."}}},
     {...finding, id: "TEST", delivery_impact: {kind: "VERIFY", criterion_id: "AC-REVIEW", impact: "Reload after forcing a failed save."}},
     {...finding, id: "LATER", delivery_impact: {kind: "FOLLOW_UP", impact: "A storage usage chart can wait."}},
     {...finding, id: "NO-LINK", affected_ids: ["DATA-REVIEW"], delivery_impact: {kind: "PRODUCT_CHOICE", criterion_id: "AC-REVIEW", impact: "Unlinked question."}},
@@ -94,10 +108,12 @@ test("only grounded current acceptance choices enter Owner review; verification 
   ]});
   const {routed, delivery_triage} = assessDocumentFindings(project, responseValue.findings, {acceptance_ids: ["AC-REVIEW"]});
   assert.deepEqual(routed.map(f => f.delivery_action),
-    ["ASK_OWNER", "VERIFY", "FOLLOW_UP", "FOLLOW_UP", "REUSE", "FOLLOW_UP", "VERIFY", "VERIFY"]);
-  assert.deepEqual(delivery_triage, {owner_choices: 1, verification: 3, follow_up: 3, reused: 1});
+    ["ASK_OWNER", "FOLLOW_UP", "FOLLOW_UP", "VERIFY", "FOLLOW_UP", "FOLLOW_UP", "VERIFY", "FOLLOW_UP", "FOLLOW_UP", "REUSE", "FOLLOW_UP", "VERIFY", "VERIFY"]);
+  assert.deepEqual(delivery_triage, {owner_choices: 1, verification: 4, follow_up: 7, reused: 1});
   assert.match(responseValue.notes[0]!, /交付影响格式不完整/);
   assert.equal(assessDocumentFindings(project, [responseValue.findings[0]!], {acceptance_ids: []}).routed[0]!.delivery_action, "FOLLOW_UP");
+  project.open_questions[0]!.status = "RESOLVED";
+  assert.equal(assessDocumentFindings(project, [responseValue.findings[0]!]).routed[0]!.delivery_action, "FOLLOW_UP");
 });
 
 test("a citation must occur on a read page as well as in the original same-version document", () => {

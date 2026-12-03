@@ -1,10 +1,10 @@
-import {z} from "zod";
-import {canonical} from "../../packages/core/validation.ts";
-import {requireCondition} from "../../packages/core/errors.ts";
-import {reviewLimits, specReviewFindingSchema, specReviewResponseSchema, validateReviewResponse} from "../../packages/core/spec-review-service.ts";
-import type {ReviewBundle} from "../../packages/core/spec-review-service.ts";
-import {isCompactFormalMaterial} from "../../packages/core/formal-review-material.ts";
-import type {CompactMaterial} from "../../packages/core/formal-review-material.ts";
+import { z } from "zod";
+import { requireCondition } from "../../packages/core/errors.ts";
+import type { CompactMaterial } from "../../packages/core/formal-review-material.ts";
+import { isCompactFormalMaterial } from "../../packages/core/formal-review-material.ts";
+import type { ReviewBundle } from "../../packages/core/spec-review-service.ts";
+import { reviewLimits,specReviewFindingSchema,specReviewResponseSchema,validateReviewResponse } from "../../packages/core/spec-review-service.ts";
+import { canonical } from "../../packages/core/validation.ts";
 
 type Reference = {item_id: string; quote: string} | {file_path: string; quote: string};
 type SourceSpan = [id: number | null, text: string];
@@ -16,7 +16,10 @@ const spanAnchor = z.strictObject({source: z.string().min(1).max(125), span: z.n
 
 function responseFields(bundle: ReviewBundle) {
   const unresolved = bundle.required_ids.length ? z.array(z.enum(bundle.required_ids)) : z.array(z.string()).length(0);
-  return specReviewResponseSchema.omit({findings: true}).extend({unresolved_ids: unresolved});
+  // Strict structured output requires every declared field to be required.
+  // Include supplemental coverage only when this bundle actually has it.
+  return specReviewResponseSchema.omit({findings: true, covered_local_inputs: true}).extend({unresolved_ids: unresolved,
+    ...(bundle.local_input_paths ? {covered_local_inputs: z.array(z.enum(bundle.local_input_paths)).length(bundle.local_input_paths.length)} : {})});
 }
 
 function compactAnchors(bundle: ReviewBundle, material: CompactMaterial) {
@@ -79,7 +82,8 @@ export function formalReviewAnchors(bundle: ReviewBundle) {
   const model = {...material.model, items: material.model.items.map(({statement, ...item}: {id: string; statement: string}) =>
     ({...item, statement_spans: spans(statement, quote => ({item_id: item.id, quote}))}))};
   const candidateFiles = material.candidate_files.map(({content, ...file}: {path: string; content: string}) =>
-    ({...file, content_spans: spans(content, quote => ({file_path: file.path, quote}))}));
+    ({...file, content_spans: (bundle.incremental ? content.split("\n") : [content]).flatMap(text =>
+      spans(text, quote => ({file_path: file.path, quote})))}));
   const knownIds: string[] = model.items.map((item: {id: string}) => item.id);
   const responseFinding = knownIds.length ? finding.extend({affected_ids: z.array(z.enum(knownIds)).min(1)}) : finding;
   const answerSchema = z.strictObject({run_id: z.uuid(), response: responseFields(bundle)

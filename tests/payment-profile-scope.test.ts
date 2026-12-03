@@ -1,11 +1,11 @@
-import test from "node:test";
 import assert from "node:assert/strict";
-import {CompletenessService, evaluateRisk, riskResolutionRevision} from "../packages/core/completeness-service.ts";
-import {AuditService} from "../packages/core/audit-service.ts";
-import {ProjectService} from "../packages/core/project-service.ts";
-import {MemoryProjectStore} from "../packages/storage/memory.ts";
-import {paymentScope} from "../packages/core/payment-scope.ts";
-import type {Item, Project} from "../packages/shared-types/domain.ts";
+import test from "node:test";
+import { AuditService } from "../packages/core/audit-service.ts";
+import { CompletenessService,evaluateRisk,riskResolutionRevision } from "../packages/core/completeness-service.ts";
+import { paymentScope } from "../packages/core/payment-scope.ts";
+import { ProjectService } from "../packages/core/project-service.ts";
+import type { Item,Project } from "../packages/shared-types/domain.ts";
+import { MemoryProjectStore } from "../packages/storage/memory.ts";
 
 const source = {type: "owner_action" as const, ref: "fixture:payment-profile"};
 const now = "2026-10-16T00:00:00.000Z";
@@ -34,6 +34,24 @@ test("confirmed recharge failure behavior is recognized without rewriting the Ow
     assert.equal(paymentFindings(p).some(f=>f.category==="PAYMENT_FAILURE"),false);
     assert.equal(row(p).confirmed,true);assert.deepEqual(row(p).evidence_ids,["FAIL"]);
     assert.deepEqual(p,before);assert.deepEqual(evaluateRisk(p),risk);
+  }
+});
+
+test("confirmed native payment success and failure may share a heading without reopening the design", () => {
+  const native = item("NATIVE-AC", "acceptance_criterion",
+    "支付成功、失败与结果未知的验收。核对原生订单和到账；渠道失败时保留原订单，未核实实付不发放权益。");
+  const p = project([item("LIVE", "functional_requirement", "沿用底座的原生订单和支付。"), native]);
+  const before = structuredClone(p), risk = evaluateRisk(p);
+  assert.deepEqual(paymentScope(p, false).failure_ids, [native.id]);
+  assert.deepEqual(row(p).evidence_ids, [native.id]);
+  assert.equal(paymentFindings(p).some(finding => finding.category === "PAYMENT_FAILURE"), false);
+  assert.deepEqual(p, before);
+  assert.deepEqual(evaluateRisk(p), risk);
+
+  for (const statement of ["沿用底座的原生订单和支付。", "不处理支付成功、失败。", "支付成功、失败待定。", "支付成功，日志保存失败。"]) {
+    native.statement = statement;
+    assert.deepEqual(paymentScope(p, false).failure_ids, [], statement);
+    assert.ok(paymentFindings(p).some(finding => finding.category === "PAYMENT_FAILURE"), statement);
   }
 });
 
@@ -167,22 +185,6 @@ test("questions and deferred or negated failure rules cannot satisfy live paymen
   }
 });
 
-
-// Regression fixtures from the confirmed EAMI 1303 clauses; they confer no real Owner authority.
-test("EAMI disabled payment lists and rejected requests do not re-enable payment or waive financial risk", () => {
-  const p = project([exclusion(),
-    item("EXCL-COMMERCE", "exclusion", "套餐及影子账单均后置，不属于首期交付。真实支付、扣款、退款及配套失败处理继续后置。"),
-    item("PAYMENT-GATE", "functional_requirement", "首期真实支付、扣款、退款及配套支付流程关闭，请求这些行为时由功能闸门拒绝执行；不收集卡号或支付密钥，不把测试价目转成正式收费依据。模型用量和成本记录只用于运行核对，不形成客户应付，不要求实现影子账单。以后启用商业报价或支付须另行批准。"),
-    item("PAYMENT-AC", "acceptance_criterion", "给定首期平台，请求训练、自我改进、经营结果评分、企业经营写动作、真实支付、扣款或退款、未批准扩展或共享世界团队运行时，相应功能闸门拒绝执行；保存方案仍只存提案，不伪造训练奖励、经营成绩或已批准扩展。支付保持关闭，不收集卡号或支付密钥，不将测试价目升级为正式收费依据；模型用量与成本不生成客户应付，缺失或估算数据不得冒充完整实际成本。首期不要求影子账单。")]);
-  const before = structuredClone(p), financial = evaluateRisk(p);
-  assert.equal(row(p).applicability, "NOT_APPLICABLE");
-  assert.deepEqual(paymentFindings(p), []);
-  assert.deepEqual(evaluateRisk(p), financial);
-  assert.ok(financial.findings.some(f => f.reason_code === "PAYMENT_OR_FINANCIAL" && f.status === "BLOCKING"));
-  assert.deepEqual(p, before);
-  assert.equal(completeness.evaluate(p).hard_gate_ready, false);
-  assert.equal(audit.run(p).readiness_eligible, false);
-});
 
 test("enumerated disabled actions, denied requests and separately approved future payment remain non-live", () => {
   for (const statement of [

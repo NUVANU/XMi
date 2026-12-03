@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import {randomUUID} from "node:crypto";
-
+import { randomUUID } from "node:crypto";
 import test from "node:test";
-import {ProjectService} from "../packages/core/project-service.ts";
-import {assessFeasibility} from "../packages/core/solution-feasibility.ts";
-import {systemArchitecture} from "../packages/core/system-architecture.ts";
-import {itemFingerprint} from "../packages/core/validation.ts";
-import {XSpecService} from "../packages/core/xspec-service.ts";
-import type {Command, Project} from "../packages/shared-types/domain.ts";
-
-import {reviewProjectService, reviewSource} from "./fixtures/spec-review-project.ts";
+import { ProjectService } from "../packages/core/project-service.ts";
+import { assessFeasibility } from "../packages/core/solution-feasibility.ts";
+import { systemArchitecture } from "../packages/core/system-architecture.ts";
+import { itemFingerprint,modeFingerprint } from "../packages/core/validation.ts";
+import { XSpecService } from "../packages/core/xspec-service.ts";
+import type { Command,Project } from "../packages/shared-types/domain.ts";
+import { reviewProjectService,reviewSource } from "./fixtures/spec-review-project.ts";
 
 function revision(project: Project, id: string, statement: string): Command {
   return {kind: "ITEM_TEXT_REVISED", item_id: id, fingerprint: itemFingerprint(project.items.find(item => item.id === id)!),
@@ -82,4 +80,16 @@ test("replacing a local processing boundary with cloud processing cannot carry f
     "Save a note and reload it. AWS runs all note processing.")]);
   assert.equal(next.model_version, anchored.model_version + 1);
   assert.notEqual(next.items.at(-1)?.blueprint_detail?.feasibility_fingerprint, assessFeasibility(next).fingerprint);
+});
+
+test("an Owner delivery policy change cannot be treated as a blueprint source refresh", t => {
+  const {service, project, store} = reviewProjectService();
+  t.after(() => store.close());
+  const mode = "PRODUCT_GRADE", reason = "Require product-grade evidence";
+  const changed = amend(service, project, [{kind: "DELIVERY_MODE_UPGRADED", mode, reason,
+    fingerprint: modeFingerprint(project, mode, reason), owner_action: {intent: "CONFIRM", source_ref: reviewSource}}]);
+  assert.equal(changed.delivery_policy?.effective_mode, mode);
+  assert.throws(() => service.refreshApprovedBlueprint(project.project_id, changed.model_version, "policy-change"),
+    {code: "BLUEPRINT_TECHNICAL_REVIEW_REQUIRED"});
+  assert.equal(service.history(project.project_id).length, changed.model_version);
 });

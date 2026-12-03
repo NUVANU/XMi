@@ -1,22 +1,24 @@
-import {requireCondition} from "../../packages/core/errors.ts";
-import {evaluateRisk} from "../../packages/core/completeness-service.ts";
-import {fingerprint, itemFingerprint, modeFingerprint} from "../../packages/core/validation.ts";
-import {ProjectService} from "../../packages/core/project-service.ts";
-import {MemoryProjectStore} from "../../packages/storage/memory.ts";
-import {defaultPrototypeDesignFlow, prototypePreview, prototypePreviewSchema} from "../../packages/core/prototype-preview.ts";
-import {SolutionService} from "../../packages/core/solution-service.ts";
-import {XSpecService} from "../../packages/core/xspec-service.ts";
-import type {PrototypePreview} from "../../packages/core/prototype-preview.ts";
-import type {Command, Item, Project, SourceRef} from "../../packages/shared-types/domain.ts";
-import {designOptions} from "./design-options.ts";
-import {numberedFlow} from "./flow-order.ts";
-import {openPrototypeConfirmationStore, publishPrototypeExport} from "./prototype-export.ts";
+import { AuditService } from "../../packages/core/audit-service.ts";
+import { evaluateRisk } from "../../packages/core/completeness-service.ts";
+import { requireCondition } from "../../packages/core/errors.ts";
+import { ProjectService } from "../../packages/core/project-service.ts";
+import type { PrototypePreview } from "../../packages/core/prototype-preview.ts";
+import { defaultPrototypeDesignFlow,prototypePreview,prototypePreviewSchema } from "../../packages/core/prototype-preview.ts";
+import { SolutionService } from "../../packages/core/solution-service.ts";
+import { fingerprint,itemFingerprint,modeFingerprint } from "../../packages/core/validation.ts";
+import { XSpecService } from "../../packages/core/xspec-service.ts";
+import type { Command,Item,Project,SourceRef } from "../../packages/shared-types/domain.ts";
+import { MemoryProjectStore } from "../../packages/storage/memory.ts";
+import { designOptions } from "./design-options.ts";
+import { numberedFlow } from "./flow-order.ts";
+import { openPrototypeConfirmationStore,publishPrototypeExport } from "./prototype-export.ts";
 
-function projection(source: Project, preview: PrototypePreview, service: ProjectService, sourceRef?: string): Project {
+function projection(source: Project, preview: PrototypePreview, service: ProjectService, sourceRef?: string,
+  interviewSources: SourceRef[] = []): Project {
   const grant = {type: "owner_action" as const, ref: sourceRef ?? "dreamkids:confirmed-prototype-document:" + preview.snapshot_id};
   const policy: SourceRef = {type: "system_rule", ref: "xmi:dreamkids-private-prototype-v1"};
-  const original = source.items.find(item => item.type === "vision")?.source_refs ?? [];
-  const reason = "确认输出设计卡所示的本地私有原型文档。";
+  const original = [...(source.items.find(item => item.type === "vision")?.source_refs ?? []), ...interviewSources];
+  const reason = interviewSources.length ? "按访谈原话与授权输出本地私有原型文档。" : "确认输出设计卡所示的本地私有原型文档。";
   let project = service.create({title: source.title, idea: preview.goal, profile: source.profile,
     source_ref: original[0] ?? policy, idempotency_key: sourceRef ? fingerprint({snapshot: preview.snapshot_id, owner: sourceRef}) : preview.snapshot_id});
   const apply = (command: Command, actor: "owner" | "agent" = "owner") => {
@@ -52,7 +54,7 @@ function projection(source: Project, preview: PrototypePreview, service: Project
     owner_action: {intent: "CONFIRM", source_ref: grant}});
   add("GOAL-PROTOTYPE", "goal", preview.goal, original, [vision.id], game ? ["game-premise", "player-outcome"] : ["problem", "outcome"]);
   add("ACTOR-PROTOTYPE", "actor", "一人独立试玩或试用。", [policy], undefined, game ? ["player-actor"] : undefined);
-  add("FLOW-PROTOTYPE", "flow", preview.flow_title + "\n" + path, [policy], ["ACTOR-PROTOTYPE"],
+  add("FLOW-PROTOTYPE", "flow", preview.flow_title + "\n" + path, [policy, ...interviewSources], ["ACTOR-PROTOTYPE"],
     game ? ["core-loop", "game-outcome"] : undefined);
   for (const [index, choice] of preview.selected_choices.entries())
     add("CHOICE-PROTOTYPE-" + (index + 1), "constraint", choice.question + " " + choice.answer, [policy], ["FLOW-PROTOTYPE"]);
@@ -101,13 +103,15 @@ export class DreamKidsDocumentSession {
   private readonly clock: () => string;
   private readonly outputDirectory: string | undefined;
   private readonly ownerSourceRef: string | undefined;
+  private readonly interviewSources: SourceRef[];
   constructor(projectId: string, currentProject: () => Project,
-    options: {outputDirectory: string; clock?: () => string; ownerSourceRef?: string} | (() => string) = () => new Date().toISOString()) {
+    options: {outputDirectory: string; clock?: () => string; ownerSourceRef?: string; interviewSources?: SourceRef[]} | (() => string) = () => new Date().toISOString()) {
     this.projectId = projectId;
     this.currentProject = currentProject;
     this.clock = typeof options === "function" ? options : options.clock ?? (() => new Date().toISOString());
     this.outputDirectory = typeof options === "function" ? undefined : options.outputDirectory;
     this.ownerSourceRef = typeof options === "function" ? undefined : options.ownerSourceRef;
+    this.interviewSources = typeof options === "function" ? [] : options.interviewSources ?? [];
   }
 
   show(input: unknown): PrototypePreview {
@@ -175,11 +179,24 @@ export class DreamKidsDocumentSession {
       return {action: "REVISE_DESIGN" as const};
     }
     requireCondition(choice === "2" || choice === designOptions[1], "PROTOTYPE_OPTION_REQUIRED");
+    return this.deliver(project, preview);
+  }
+
+  /** The native automatic-output router supplies an authenticated, grounded interview. */
+  deliverAuthorizedInterview(snapshotId: string) {
+    requireCondition(this.ownerSourceRef && this.interviewSources.length > 0, "NATIVE_OWNER_REPLY_REQUIRED");
+    const preview = this.displayed(snapshotId);
+    return this.deliver(this.requireCurrent(preview), preview);
+  }
+
+  private deliver(project: Project, preview: PrototypePreview) {
     requireCondition(preview.export_enabled && !preview.questions.length && !preview.blockers.length, "PROTOTYPE_CHOICES_PENDING");
-    if (this.prepared?.snapshot_id !== displayedSnapshotId) this.prepared = this.compile(project, preview);
+    if (this.prepared?.snapshot_id !== preview.snapshot_id) this.prepared = this.compile(project, preview);
     // Release the final readiness only after the complete package has been published
     // and byte-checked. A retry uses the same prepared bytes, including their history.
-    const package_directory = this.outputDirectory ? publishPrototypeExport(this.outputDirectory, this.prepared.artifact) : null;
+    this.requireCurrent(preview);
+    const package_directory = this.outputDirectory ? publishPrototypeExport(this.outputDirectory, this.prepared.artifact,
+      this.interviewSources.length ? "XMi-Auto-XSpec" : undefined) : null;
     return {action: "DOCUMENT_READY" as const, ...structuredClone(this.prepared), package_directory};
   }
 
@@ -195,7 +212,8 @@ export class DreamKidsDocumentSession {
     const store = this.outputDirectory ? openPrototypeConfirmationStore(this.outputDirectory) : new MemoryProjectStore();
     const records = new ProjectService(store, () => at);
     try {
-      const project = projection(source, preview, records, this.ownerSourceRef);
+      const project = projection(source, preview, records, this.ownerSourceRef, this.interviewSources);
+      if (this.interviewSources.length) requireCondition(new AuditService().run(project).deterministic_status === "PASS", "XSPEC_LOCAL_AUDIT_BLOCKED");
       const service = new XSpecService(undefined, records);
       const result = this.outputDirectory ? service.finalizeForExport(project) : undefined;
       const artifact = result?.artifact ?? service.compile(project);

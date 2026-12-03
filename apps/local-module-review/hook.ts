@@ -1,13 +1,14 @@
-import {codexReviewPaths} from "./host-paths.ts";
+import { createHash,randomUUID } from "node:crypto";
 import { z } from "zod";
-import { createHash, randomUUID } from "node:crypto";
-import { readPending, writeRecord, sessionPattern, moduleGrantBinding, withReviewLock, nativeInterruption } from "./adapter.ts";
-import { checkReviewDisplay } from "./display-check.ts";
-import { readSingle, clearReviewCommands, reviewCommandsHash, handledCommands } from "./single.ts";
-import {parseIssueReply,issueHandlingSummary} from "../../packages/core/issue-handling.ts";
-import { designScopeContext, isDesignScopeExit } from "./design-scope.ts";
+import { issueHandlingSummary,parseIssueReply } from "../../packages/core/issue-handling.ts";
+import { moduleGrantBinding,nativeInterruption,readPending,sessionPattern,withReviewLock,writeRecord } from "./adapter.ts";
+import { processAutomaticOutputPrompt } from "./automatic-output-authority.ts";
 import { consumeCompactionContext } from "./compaction.ts";
+import { designScopeContext,isDesignScopeExit } from "./design-scope.ts";
+import { checkReviewDisplay } from "./display-check.ts";
+import { codexReviewPaths } from "./host-paths.ts";
 import { processPrototypePrompt } from "./prototype.ts";
+import { clearReviewCommands,handledCommands,readSingle,reviewCommandsHash } from "./single.ts";
 
 const eventSchema = z.object({hook_event_name: z.literal("UserPromptSubmit"),
   session_id: z.string().regex(sessionPattern), turn_id: z.string().regex(sessionPattern),
@@ -34,6 +35,7 @@ function processLockedPrompt(event: z.infer<typeof eventSchema>, directory: stri
   const scope = designScopeContext(event, directory, pending?.session_id === event.session_id || single?.session_id === event.session_id);
   const prototype = processPrototypePrompt(directory, sessionDirectory, event);
   const review = processReviewPrompt(event, directory, sessionDirectory, pending, single);
+  const automatic = processAutomaticOutputPrompt(directory, event);
   // The genuine exit still revokes outstanding review grants above, but must
   // not ask the user to regenerate an XMi list after choosing another task.
   if (isDesignScopeExit(event.prompt)) {
@@ -41,7 +43,9 @@ function processLockedPrompt(event: z.infer<typeof eventSchema>, directory: stri
     return scope;
   }
   const resume = scope ? consumeCompactionContext(directory, event.session_id, event.cwd) : "";
-  return [scope, resume, review, prototype].filter(Boolean).join("\n");
+  if (automatic && !prototype && ![pending, single].some(record => record?.status === "PENDING" || record?.status === "GRANTED"))
+    return [automatic, resume].filter(Boolean).join("\n");
+  return [scope, resume, review, prototype, automatic].filter(Boolean).join("\n");
 }
 function processReviewPrompt(event: z.infer<typeof eventSchema>, directory: string, sessionDirectory: string,
   pending: ReturnType<typeof readPending>, single: ReturnType<typeof readSingle>) {

@@ -1,30 +1,35 @@
-import test from "node:test";
-import type {TestContext} from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import assert from "node:assert/strict";
-import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,existsSync,realpathSync} from "node:fs";
-import {join} from "node:path";
-import {tmpdir} from "node:os";
-import {randomUUID} from "node:crypto";
-import {Client} from "@modelcontextprotocol/sdk/client/index.js";
-import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
-import {ElicitRequestSchema} from "@modelcontextprotocol/sdk/types.js";
-import {systemArchitecture,systemArchitectureSummary,architectureChapters,containsCurrentArchitecture,
-  ARCHITECTURE_CONTEXT_FILE,ARCHITECTURE_PACKAGE_FILE,ARCHITECTURE_LEGACY_MARKER} from "../packages/core/system-architecture.ts";
-import {reviewProject,reviewProjectService} from "./fixtures/spec-review-project.ts";
-import {fingerprint,itemFingerprint} from "../packages/core/validation.ts";
-import {XSpecService,XSPEC_PACKAGE_FILES} from "../packages/core/xspec-service.ts";
-import {buildReviewBundle} from "../packages/core/spec-review-service.ts";
-import {documentReviewMaterial} from "../packages/core/document-review.ts";
-import {writeProjectContext,contextCurrent,projectGuide} from "../packages/storage/project-context.ts";
-import {SqliteProjectStore} from "../packages/storage/sqlite.ts";
-import {ProjectService} from "../packages/core/project-service.ts";
-import {MemoryProjectStore} from "../packages/storage/memory.ts";
-import {ProjectWorkspaces} from "../apps/mcp-server/project-workspaces.ts";
-import {createXmiServer} from "../apps/mcp-server/server.ts";
-import {createSingleReviewRouter} from "../apps/local-module-review/single.ts";
-import {processUserPrompt} from "../apps/local-module-review/hook.ts";
-import {DocumentReviewRunner} from "../apps/mcp-server/document-review.ts";
-import {SqliteSpecReviewStore} from "../packages/storage/spec-review-store.ts";
+import { randomUUID } from "node:crypto";
+import { existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import test from "node:test";
+import { processUserPrompt } from "../apps/local-module-review/hook.ts";
+import { createSingleReviewRouter } from "../apps/local-module-review/single.ts";
+import { DocumentReviewRunner } from "../apps/mcp-server/document-review.ts";
+import { ProjectWorkspaces } from "../apps/mcp-server/project-workspaces.ts";
+import { createXmiServer } from "../apps/mcp-server/server.ts";
+import { documentReviewMaterial } from "../packages/core/document-review.ts";
+import { ProjectService } from "../packages/core/project-service.ts";
+import { buildReviewBundle } from "../packages/core/spec-review-service.ts";
+import {
+ARCHITECTURE_CONTEXT_FILE,
+ARCHITECTURE_LEGACY_MARKER,
+ARCHITECTURE_PACKAGE_FILE,
+architectureChapters,containsCurrentArchitecture,
+systemArchitecture,systemArchitectureSummary
+} from "../packages/core/system-architecture.ts";
+import { fingerprint,itemFingerprint } from "../packages/core/validation.ts";
+import { XSPEC_PACKAGE_FILES,XSpecService } from "../packages/core/xspec-service.ts";
+import { MemoryProjectStore } from "../packages/storage/memory.ts";
+import { contextCurrent,projectGuide,writeProjectContext } from "../packages/storage/project-context.ts";
+import { SqliteSpecReviewStore } from "../packages/storage/spec-review-store.ts";
+import { SqliteProjectStore } from "../packages/storage/sqlite.ts";
+import { reviewProject,reviewProjectService } from "./fixtures/spec-review-project.ts";
 
 test("architecture waits for the solution confirmation and never manufactures a new approval",()=>{
   const p=reviewProject(),blueprint=p.items.find(i=>i.blueprint_detail)!;blueprint.status="PROPOSED";blueprint.blueprint_detail!.owner_disposition=null;
@@ -146,10 +151,12 @@ test("one real-shape native confirmation generates architecture before independe
   const applied=await f.call("xmi_item_review_commit",{project_id:f.id,expected_version:f.p.model_version,session_id:f.session,review_id:prepared.data.review_id});
   const result=applied.data.post_commit_validation as {ok:boolean;data:{delivery_workflow:{system_architecture:{state:string;chapter_count:number;model_version:number;requires_document_confirmation:boolean}}}};
   assert.equal(result.ok,true);const summary=result.data.delivery_workflow.system_architecture;
-  assert.equal(summary.state,"READY_FOR_REVIEW");assert.equal(summary.chapter_count,24);assert.equal(summary.model_version,f.p.model_version+1);
+  assert.equal(summary.state,"READY_FOR_REVIEW");assert.equal(summary.chapter_count,24);assert.equal(summary.model_version,f.p.model_version+2);
   assert.equal(summary.requires_document_confirmation,false);assert.equal(applied.storage?.context_status,"CURRENT");assert.equal(f.forms(),0);
   const current=f.service.get(f.id),doc=systemArchitecture(current),file=join(f.projectRoot,".xmi/context/architecture.md");
-  assert.equal(existsSync(file),true);assert.equal(readFileSync(file,"utf8"),doc.content);assert.equal(f.service.history(f.id).length,before+1);
+  assert.equal(existsSync(file),true);assert.equal(readFileSync(file,"utf8"),doc.content);
+  assert.deepEqual(f.service.history(f.id).slice(before).map(event=>[event.actor,event.command.kind]),
+    [["owner","ITEM_CONFIRMED"],["agent","SOLUTION_BLUEPRINT_BINDING_REFRESHED"]]);
   const started=await f.call("xmi_spec_review_start",{project_id:f.id,expected_version:current.model_version,session_id:f.session,idempotency_key:"TEST_ONLY-architecture-review"});
   assert.equal(started.data.state,"AWAITING_AGENT");assert.ok(started.data.host_job);
   const continuation = applied.data.post_commit_review as {ok: boolean; data: {run_id: string}};
@@ -162,7 +169,8 @@ test("one real-shape native confirmation generates architecture before independe
     const architecturePages = packet.pages.filter((page:{path:string})=>page.path===ARCHITECTURE_PACKAGE_FILE);
     assert.ok(architecturePages.every((page:{required:boolean}) => page.required));
     assert.ok(architecturePages.map((page:{content:string})=>page.content).join("").startsWith(doc.content));
-    assert.match(JSON.parse(packet.introduction).instruction,/genuine safety and contract conflicts/);
+    assert.match(JSON.parse(packet.introduction).instruction,/confirmed component ownership/);
+    assert.match(JSON.parse(packet.introduction).instruction,/Report BLOCKING for a real in-scope blocker/);
   }finally{db.close();}
-  assert.equal(f.forms(),0);assert.equal(f.service.history(f.id).length,before+1);
+  assert.equal(f.forms(),0);assert.equal(f.service.history(f.id).length,before+2);
 });

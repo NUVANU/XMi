@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import {EventEmitter} from "node:events";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -45,7 +45,7 @@ test("formal launcher refuses to retry after a PID or cancellation", async t => 
   assert.equal(calls, 1);
 });
 
-test("an updated Codex is selected only inside the verified release directory", t => {
+test("an updated Codex is selected only inside the verified Windows release directory", {skip: process.platform !== "win32"}, t => {
   const root = mkdtempSync(join(tmpdir(), "xmi-release-test-"));
   t.after(() => rmSync(root, {recursive: true, force: true}));
   const installed = join(root, "trusted", "0101010101010101");
@@ -61,6 +61,19 @@ test("an updated Codex is selected only inside the verified release directory", 
   writeFileSync(join(other, "codex.exe"), "fixture");
   assert.equal(reviewCodexExecutable(stale, unrelated), undefined);
   assert.equal(basenameOf(reviewCodexExecutable(stale, other)), "0404040404040404");
+});
+
+test("a native Codex executable requires its configured absolute file on each platform", t => {
+  const root = mkdtempSync(join(tmpdir(), "xmi-native-executable-test-"));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const name = process.platform === "win32" ? "codex.exe" : "codex";
+  const native = join(root, name), foreign = join(root, process.platform === "win32" ? "codex" : "codex.exe");
+  writeFileSync(native, "SYNTHETIC executable path fixture; never launched");
+  writeFileSync(foreign, "SYNTHETIC wrong-platform fixture; never launched");
+  assert.equal(reviewCodexExecutable(native, root), realpathSync.native(native));
+  assert.equal(reviewCodexExecutable(foreign, root), undefined);
+  assert.equal(reviewCodexExecutable(name, root), undefined);
+  assert.equal(reviewCodexExecutable(join(root, "missing", name), root), undefined);
 });
 
 function basenameOf(executable?: string) {

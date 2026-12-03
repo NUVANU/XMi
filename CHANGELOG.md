@@ -5,7 +5,7 @@
 - Generic automatic closeout, review recovery and version-bound incremental coverage.
 - Restricted Codex reviewer proof and original-confirmation type corrections.
 - Private project adapters and real conversation locators excluded; XMi2 is not included.
-- Public package checks: 563 tests, lint, build, self-check and parser provenance passed.
+- Public package checks: 564 tests, lint, build, self-check and parser provenance passed.
 - Source update only; older fixed Release assets remain unchanged. See [update boundaries](docs/public/UPDATE-20261203.md).
 
 ## 0.1.4 — 2026-11-25

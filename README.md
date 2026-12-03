@@ -160,7 +160,7 @@ XMi works without XMem. Its canonical product model is not delegated to a memory
 
 ## Status, privacy, and limitations
 
-The V0.1.5 public edition passed **563 tests, zero failures/skips**, lint, build, temporary-data self-check and DOCX source verification. Public distribution tests verify that private repair commands are absent, every active canonical item remains in review, and private supplemental inputs are refused. Scoped source checks are separate from real-host or full-suite acceptance.
+The V0.1.5 public edition passed **564 tests, zero failures/skips**, lint, build, temporary-data self-check and DOCX source verification. Public distribution tests verify that private repair commands are absent, every active canonical item remains in review, and private supplemental inputs are refused. Scoped source checks are separate from real-host or full-suite acceptance.
 
 The V0.1.4 public tree passed **545 tests, zero failures/skips**, lint, build, temporary-data self-check, DOCX source verification and a 324-file archive-closure check. The suite excludes optional private-project replays. These source/packaging checks do not establish real-host formal readiness, clean-machine isolation, or correct post-compaction adoption. See [the current validation scope](docs/public/UPDATE-20261125.md).
 

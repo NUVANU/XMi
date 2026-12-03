@@ -1,13 +1,14 @@
-import test from "node:test";
-import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { createXmiServer } from "../apps/mcp-server/server.ts";
-import { inputs, outputs } from "../apps/mcp-server/contracts.ts";
+import assert from "node:assert/strict";
+import test from "node:test";
 import type { ToolName } from "../apps/mcp-server/contracts.ts";
+import { inputs,outputs } from "../apps/mcp-server/contracts.ts";
+import { createXmiServer } from "../apps/mcp-server/server.ts";
 import { InterviewService } from "../packages/core/interview-service.ts";
 import { ProjectService } from "../packages/core/project-service.ts";
+import { itemFingerprint } from "../packages/core/validation.ts";
 import { MemoryProjectStore } from "../packages/storage/memory.ts";
 
 const now = "2026-10-02T12:00:00.000Z";
@@ -79,6 +80,7 @@ test("M12 module-tagged answers save as drafts and resume across a fresh MCP con
     });
     const [a,b] = InMemoryTransport.createLinkedPair();
     await server.connect(a); await client.connect(b);
+    await client.listTools();
   }
   async function call(name: ToolName, args: Record<string, unknown>) {
     const result = await client.callTool({name, arguments: {schema_version: "0.1.0", project_id: projectId, ...args}});
@@ -116,6 +118,29 @@ test("M12 module-tagged answers save as drafts and resume across a fresh MCP con
       answer: "自动确认", source_ref: source, interview_module: "装备设计", approved: true});
     assert.equal(invalid.error.code, "INVALID_ARGUMENTS");
     assert.equal(service.get(projectId).items.find((row) => row.id === "REQ-EQUIPMENT-ANSWER")?.status, "PROPOSED");
+
+    const savedProject = service.get(projectId);
+    const savedRule = savedProject.items.find(row => row.id === "REQ-EQUIPMENT-ANSWER")!;
+    const confirmed = service.execute({project_id: projectId, expected_version: savedProject.model_version, idempotency_key: "owner-confirms-test-rule",
+      command: {kind: "ITEM_CONFIRMED", item_id: savedRule.id, fingerprint: itemFingerprint(savedRule),
+        owner_action: {intent: "CONFIRM", source_ref: {type: "owner_action", ref: "fixture:owner-confirm"}}}}, "owner");
+    const before = service.history(projectId);
+    const confirmAgain = await call("xmi_answer_analyze", {expected_version: confirmed.model_version,
+      answer: savedRule.statement, item_id: "REQ-REPEATED-EQUIPMENT", item_type: "functional_requirement",
+      source_ref: source, interview_module: "装备设计"});
+    assert.equal(confirmAgain.ok, true);
+    assert.equal(confirmAgain.data.proposed_patch, null);
+    assert.deepEqual(confirmAgain.data.candidate_patches, []);
+    assert.deepEqual(confirmAgain.data.reused_confirmed_item_ids, [savedRule.id]);
+    const unsure = "我们还没决定是否要加入装备损坏。";
+    const reinterview = await call("xmi_answer_analyze", {expected_version: confirmed.model_version,
+      answer: unsure, item_id: "REQ-UNDECIDED-EQUIPMENT", item_type: "functional_requirement",
+      source_ref: source, interview_module: "装备设计"});
+    assert.equal(reinterview.ok, true);
+    assert.equal(reinterview.data.proposed_patch, null);
+    assert.deepEqual(reinterview.data.candidate_patches, []);
+    assert.deepEqual(reinterview.data.clarification_needed, [unsure]);
+    assert.deepEqual(service.history(projectId), before);
   } finally {await client!.close(); await server!.close(); store.close();}
 });
 

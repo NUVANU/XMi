@@ -17,3 +17,7 @@ See [UPDATE-20261122.md](UPDATE-20261122.md). The new blueprint-binding event is
 ## 2026-11-25 update boundaries
 
 V0.1.4 is a source update; older fixed v0.1.3 attachments do not include it. The optional Windows formal launcher needs capability checks, trusted local configuration and appropriate data authorization. It may use a model service and quota. Test receipts do not establish all real-host isolation or formal readiness; unresolved findings remain unresolved. Compaction checkpoints do not prove correct later adoption. See [UPDATE-20261125.md](UPDATE-20261125.md).
+
+## 2026-12-03 mainline / 本次主线
+
+V0.1.5 separates private-project adapters from the public mainline. Private input registration/replays are unsupported in this edition; old private receipts are not re-signed or promoted. Generic source tests do not establish clean-machine isolation or arbitrary real-project readiness. See [current update scope](UPDATE-20261203.md).

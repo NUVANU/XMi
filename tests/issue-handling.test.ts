@@ -1,3 +1,4 @@
+import {assertUnchangedItems} from "./fixtures/unchanged-items.ts";
 import test from "node:test";
 import type {TestContext} from "node:test";
 import assert from "node:assert/strict";
@@ -58,16 +59,18 @@ test("one handling reply applies, revises, ignores and defers without a second c
   assert.match(f.prompt("采纳1；2忽略；3暂缓；第4项改为：SYNTHETIC exact final outcome"),/不要再要求确认清单/);
   const applied=f.commit(),after=f.service.get(f.id);
   assert.deepEqual(applied.handling_summary,{applied:1,revised:1,ignored:1,deferred:1,unresolved:0});
-  assert.equal(after.model_version,before.model_version+2);
+  assert.equal(after.model_version,before.model_version+3);
   assert.equal(after.items.find(i=>i.id==="AC-ONE")?.status,"CONFIRMED");
   assert.equal(after.items.find(i=>i.id==="AC-TWO")?.status,"PROPOSED");
   assert.equal(after.items.find(i=>i.id==="AC-THREE")?.status,"PROPOSED");
   assert.equal(after.items.find(i=>i.id==="AC-FOUR")?.statement,"SYNTHETIC exact final outcome");
-  assert.deepEqual(after.items.filter(i=>!i.id.startsWith("AC-")),before.items.filter(i=>!i.id.startsWith("AC-")));
-  const written=f.service.history(f.id).slice(history.length);assert.equal(written.length,2);
+  assertUnchangedItems(before,after,after.items.filter(i=>i.id.startsWith("AC-")).map(i=>i.id));
+  const allWritten=f.service.history(f.id).slice(history.length);
+  const binding=allWritten.filter(e=>e.command.kind==="SOLUTION_BLUEPRINT_BINDING_REFRESHED");assert.equal(binding.length,1);assert.equal(binding[0]!.actor,"agent");
+  const written=allWritten.filter(e=>e.command.kind!=="SOLUTION_BLUEPRINT_BINDING_REFRESHED");assert.equal(written.length,2);
   assert.ok(written.every(e=>e.actor==="owner"&&"owner_action" in e.command&&e.command.owner_action.source_ref.ref.startsWith("codex-user-prompt:")));
   assert.equal(readIssueDispositions(f.root,f.id).length,4);assert.deepEqual(replay(f.service.history(f.id)),after);
-  assert.equal(f.commit().model_version,after.model_version);assert.equal(f.service.history(f.id).length,history.length+2);
+  assert.equal(f.commit().model_version,after.model_version);assert.equal(f.service.history(f.id).length,history.length+3);
 });
 
 test("issue handling uses confirmation as its default whole-list reply and preserves legacy synonyms",t=>{
@@ -94,7 +97,7 @@ test("a known existing confirmed ordinary statement can be corrected directly fr
   f.prompt("第1项改为：SYNTHETIC Owner final replacement");f.commit();
   const item=f.service.get(f.id).items.find(i=>i.id===prior.id)!;
   assert.equal(item.statement,"SYNTHETIC Owner final replacement");assert.equal(item.version,prior.version+1);
-  assert.equal(item.status,"CONFIRMED");assert.equal(f.service.history(f.id).at(-1)!.command.kind,"ITEM_TEXT_REVISED");
+  assert.equal(item.status,"CONFIRMED");assert.equal(f.service.history(f.id).filter(e=>e.command.kind!=="SOLUTION_BLUEPRINT_BINDING_REFRESHED").at(-1)!.command.kind,"ITEM_TEXT_REVISED");
   assert.deepEqual(item.links,prior.links);assert.deepEqual(item.source_refs.slice(0,-1),prior.source_refs);
 });
 
@@ -114,7 +117,7 @@ test("replacement reviews show the exact whole adopted text once and preserve na
   assert.equal(item.statement,replacement);assert.equal(item.status,"CONFIRMED");
   assert.equal(item.version,prior.version+1);assert.deepEqual(item.links,prior.links);
   assert.deepEqual(item.source_refs.slice(0,-1),prior.source_refs);
-  assert.deepEqual(after.items.filter(i=>i.id!==prior.id),before.items.filter(i=>i.id!==prior.id));
+  assertUnchangedItems(before,after,[prior.id]);
 });
 
 test("shorter replacement display still rejects a duplicated character or truncated adopted text",t=>{
@@ -152,7 +155,7 @@ test("an issue on confirmed ordinary text accepts the direct edit without a prew
   const f=fixture(t),before=f.service.get(f.id);
   const prepared=f.prepare(["AC-REVIEW"]);f.display(prepared.review_text);
   f.prompt("第1项改为：SYNTHETIC direct fix from Owner");f.commit();
-  assert.equal(f.service.get(f.id).model_version,before.model_version+1);
+  assert.equal(f.service.get(f.id).model_version,before.model_version+2);
   assert.equal(f.service.get(f.id).items.find(i=>i.id==="AC-REVIEW")?.statement,"SYNTHETIC direct fix from Owner");
 });
 
@@ -253,7 +256,7 @@ test("a multi-action handling failure rolls back all product writes and leaves n
   assert.throws(f.commit,/STORAGE_FAILURE/);assert.equal(fingerprint(f.service.get(f.id)),before);
   assert.equal(readIssueDispositions(f.root,f.id).length,0);assert.equal(readSingle(f.root,f.session)?.status,"GRANTED");
   control.exec("DROP TRIGGER fail_issue_test");control.close();f.commit();
-  assert.equal(f.service.get(f.id).model_version,version+2);assert.equal(readIssueDispositions(f.root,f.id).length,2);
+  assert.equal(f.service.get(f.id).model_version,version+3);assert.equal(readIssueDispositions(f.root,f.id).length,2);
 });
 
 test("exact text handling preserves final punctuation and never treats ordinary prose as approval",()=>{

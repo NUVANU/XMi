@@ -1,5 +1,5 @@
-import {riskContext} from "./risk-context.ts";
-import type { Candidate, DeliveryMode, Project, SourceRef } from "../shared-types/domain.ts";
+import type { Candidate,DeliveryMode,Project,SourceRef } from "../shared-types/domain.ts";
+import { riskContext } from "./risk-context.ts";
 
 export type InterviewStage =
   | "INTAKE" | "USERS_ACTORS" | "CORE_JOURNEY" | "SCOPE_EXCLUSIONS" | "STATE_DATA"
@@ -40,6 +40,8 @@ export type ContradictionIssue = {
 
 export type AnswerAnalysis = {
   candidates: Candidate[];
+  reused_confirmed_item_ids: string[];
+  clarification_needed: string[];
   contradictions: ContradictionIssue[];
   review_decisions: Candidate[];
   risk_hints: {reason_code: string; rationale: string; minimum_mode: DeliveryMode}[];
@@ -153,6 +155,12 @@ function slug(text: string): string {
 function sentenceParts(answer: string): string[] {
   return answer.split(/(?:\r?\n+|(?<=[.!?。！？；;])\s*)/u).map((s) => s.trim()).filter(Boolean).slice(0, 8);
 }
+const exactText = (value: string) => value.replace(/\r\n/gu, "\n").trim();
+function explicitlyUnsettled(statement: string): boolean {
+  return /^(?:我们?\s*)?(?:还(?:没(?:想好|决定|确定)|不确定)|尚未(?:想好|决定|确定)|暂时(?:没决定|没想好|不确定))(?:$|[。.!！、，,：:\s]|是否|要不要|需不需要|怎么|如何|用哪)/u.test(statement) ||
+    /^(?:是否|要不要|需不需要|能不能|可不可以|should we\b|do we need\b|can we\b)[^\r\n]*[?？]$/iu.test(statement) ||
+    /^(?:I|we)\s+(?:(?:have not|haven't)\s+(?:decided|chosen)|(?:am|are)\s+not\s+sure)\b/iu.test(statement);
+}
 function classify(statement: string): Candidate["type"] {
   const s = statement.toLowerCase();
   if (/must not|out of scope|exclude|won't|will not|不做|排除|暂不/.test(s)) return "exclusion";
@@ -175,13 +183,32 @@ function priorityFor(type: Candidate["type"]): Candidate["priority"] {
 }
 
 export class InterviewService {
-  analyzeAnswer(project: Project, answer: string, sourceRef: SourceRef): AnswerAnalysis {
+  analyzeAnswer(project: Project, answer: string, sourceRef: SourceRef, module?: string): AnswerAnalysis {
     const existingIds = new Set(project.items.map((i) => i.id));
-    const candidates = sentenceParts(answer).map((statement, index) => {
+    const confirmed = new Map<string, string[]>();
+    for (const item of project.items) {
+      if (item.status !== "CONFIRMED" || item.confirmed_by !== "owner") continue;
+      const tags = (item.tags ?? []).filter(tag => tag.startsWith("module:"));
+      if (module ? !tags.includes("module:" + module) : tags.length > 0) continue;
+      const statement = exactText(item.statement);
+      confirmed.set(statement, [...(confirmed.get(statement) ?? []), item.id]);
+    }
+    const reused = new Set<string>(), clarification_needed: string[] = [];
+    const whole = exactText(answer);
+    const candidates = (confirmed.has(whole) ? [whole] : sentenceParts(whole)).flatMap((statement, index) => {
+      const matches = confirmed.get(statement);
+      if (matches) {
+        matches.forEach(id => reused.add(id));
+        return [];
+      }
+      if (explicitlyUnsettled(statement)) {
+        clarification_needed.push(statement);
+        return [];
+      }
       const type = classify(statement);
       let id = `${prefix(type)}-${slug(statement)}`;
       if (existingIds.has(id)) id += `-${index + 1}`;
-      return {id, type, statement, status: "PROPOSED" as const, source_refs: [sourceRef], priority: priorityFor(type)};
+      return [{id, type, statement, status: "PROPOSED" as const, source_refs: [sourceRef], priority: priorityFor(type)}];
     });
     const contradictions = candidates.flatMap((candidate) => project.items
       .filter((item) => item.status === "CONFIRMED" && compatible(candidate.type, item.type))
@@ -205,7 +232,8 @@ export class InterviewService {
         [conflict.confirmed_statement, conflict.candidate_statement],
         candidate?.source_refs ?? [], "CONFIRMED"));
     }
-    return {candidates, contradictions, review_decisions: reviewDecisions.slice(0, 8), risk_hints: riskHints(answer)};
+    return {candidates, reused_confirmed_item_ids: [...reused], clarification_needed, contradictions,
+      review_decisions: reviewDecisions.slice(0, 8), risk_hints: riskHints(candidates.map(candidate => candidate.statement).join("\n"))};
   }
 
   questions(project: Project, targetMode?: DeliveryMode, limit = 3): QuestionCandidate[] {
@@ -350,6 +378,7 @@ function relationDecisions(project: Project, candidates: Candidate[]): Candidate
   const decisions: Candidate[] = [];
   for (let left = 0; left < present.length; left++) for (let right = left + 1; right < present.length; right++) {
     const first = present[left]!; const second = present[right]!;
+    if (!candidates.some(item => first.pattern.test(item.statement) || second.pattern.test(item.statement))) continue;
     const id = "RELATION-" + first.name.toUpperCase() + "-" + second.name.toUpperCase();
     if (project.items.some((item) => item.id === "DEC-" + id)) continue;
     const refs = mentions.filter((item) => first.pattern.test(item.statement) || second.pattern.test(item.statement))

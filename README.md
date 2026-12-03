@@ -12,6 +12,19 @@ You should not have to know the code before you can explain the product you want
 
 **XMi helps you make those decisions before they become code.** Discuss your idea module by module, see what is confirmed and what is still open, and export a versioned specification that another developer or agent can inspect.
 
+## What's new in V0.1.5
+
+**Continue authorized design checks from the current confirmed state.** The public mainline improves automatic specification closeout, formal-review recovery and version-bound review coverage. Genuine Owner decisions and unresolved blockers remain authoritative.
+
+- **Follow through after a genuine decision.** Eligible checks, advisory review and technical follow-ups can continue under the configured policy. Reports and existing facts do not create new product choices or export authority.
+- **Review the actual change.** Where exact baseline proof and affected scope allow it, reuse verified unchanged coverage and review the increment. Missing or stale evidence falls back to a full review or a blocker.
+- **Support a restricted Codex reviewer.** The optional App Server path checks a fresh, tool-free reviewer and binds its original output to the frozen material. Model access, quota, trusted configuration and appropriate data authorization are still required.
+- **Preserve original confirmation evidence.** Supported type corrections reuse the exact original confirmation binding; they do not authorize new wording.
+
+This distribution excludes private-project repair adapters, real conversation locators and their replays. **XMi2 is not included.** Keep existing private-project installations and databases on their qualified runtime; this public edition is not their repair/replay replacement. See [compatibility and verification](docs/public/UPDATE-20261203.md).
+
+Latest source: [V0.1.5 ZIP](https://github.com/NUVANU/XMi/archive/refs/heads/main.zip). Fixed [v0.1.3 Release assets](https://github.com/NUVANU/XMi/releases/tag/v0.1.3) are older and remain unchanged.
+
 ## What's new in V0.1.4
 
 **Fewer closing steps, stronger review evidence.** The native `xmi_finalize` entry gathers outstanding design decisions and readiness checks; numbered document pages and bound short replies keep the review understandable. Unchanged confirmed choices can be reused where valid. A real product change still requires its own displayed decision and genuine reply.
@@ -20,7 +33,7 @@ You should not have to know the code before you can explain the product you want
 - **Connect supported Windows review.** The formal-review launcher and receipt recovery serve a configured Windows/Codex path. It needs trusted local configuration and appropriate authorization; missing capability does not become a passing review.
 - **Carry design context through compaction.** Native PreCompact/PostCompact hooks save and check project/version context. An optional configured XMem route can preserve checkpoints; these records do not confirm decisions or prove correct later adoption.
 
-**Latest source:** [V0.1.4 source ZIP](https://github.com/NUVANU/XMi/archive/refs/heads/main.zip). The fixed [v0.1.3 Release](https://github.com/NUVANU/XMi/releases/tag/v0.1.3) and its lightweight installer are an **older version** and do not contain this update. See [setup, compatibility, privacy and validation scope](docs/public/UPDATE-20261125.md).
+**Latest source:** [Current main source ZIP](https://github.com/NUVANU/XMi/archive/refs/heads/main.zip). The fixed [v0.1.3 Release](https://github.com/NUVANU/XMi/releases/tag/v0.1.3) and its lightweight installer are an **older version** and do not contain this update. See [setup, compatibility, privacy and validation scope](docs/public/UPDATE-20261125.md).
 
 ## What’s new in V0.1.3
 
@@ -97,7 +110,7 @@ The current XDev handoff contract uses a 16-file package with manifest/content h
 
 ## Quick start
 
-Current public source: **V0.1.4 · package `0.1.4` · Apache-2.0**.
+Current public source: **V0.1.5 · package `0.1.5` · Apache-2.0**.
 
 Use **Node.js 24.20.0** and **npm 11.19.0**. Clone this repository or download its source, then run the following from its root:
 
@@ -146,6 +159,8 @@ For implementation details, see [architecture](docs/public/ARCHITECTURE.md), [pr
 XMi works without XMem. Its canonical product model is not delegated to a memory summary. For the combined local workflow, see [X Suite](https://github.com/NUVANU/X-Suite).
 
 ## Status, privacy, and limitations
+
+The V0.1.5 public edition passed **564 tests, zero failures/skips**, lint, build, temporary-data self-check and DOCX source verification. Public distribution tests verify that private repair commands are absent, every active canonical item remains in review, and private supplemental inputs are refused. Scoped source checks are separate from real-host or full-suite acceptance.
 
 The V0.1.4 public tree passed **545 tests, zero failures/skips**, lint, build, temporary-data self-check, DOCX source verification and a 324-file archive-closure check. The suite excludes optional private-project replays. These source/packaging checks do not establish real-host formal readiness, clean-machine isolation, or correct post-compaction adoption. See [the current validation scope](docs/public/UPDATE-20261125.md).
 

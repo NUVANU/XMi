@@ -1,9 +1,9 @@
-import {z} from "zod";
-import type {Project} from "../shared-types/domain.ts";
-import type {ReviewBundle} from "./spec-review-service.ts";
-import {canonical, fingerprint} from "./validation.ts";
-import {requireCondition} from "./errors.ts";
-import {ARCHITECTURE_LEGACY_MARKER, ARCHITECTURE_PACKAGE_FILE} from "./system-architecture.ts";
+import { z } from "zod";
+import type { Project } from "../shared-types/domain.ts";
+import { requireCondition } from "./errors.ts";
+import type { ReviewBundle } from "./spec-review-service.ts";
+import { ARCHITECTURE_LEGACY_MARKER,ARCHITECTURE_PACKAGE_FILE } from "./system-architecture.ts";
+import { canonical,fingerprint } from "./validation.ts";
 
 const text = (max: number) => z.string().min(1).max(max).refine(s => /\S/u.test(s));
 const evidence = z.strictObject({file_path: text(200), quote: text(1000)});
@@ -11,6 +11,7 @@ const itemQuote = z.strictObject({item_id: text(100), quote: text(1000)});
 const deliveryImpact = z.strictObject({
   kind: z.enum(["PRODUCT_CHOICE", "VERIFY", "FOLLOW_UP", "REUSE"]),
   criterion_id: text(100).optional(),
+  decision_id: text(100).optional(),
   impact: text(1000),
   basis: itemQuote.optional(),
 });
@@ -83,6 +84,16 @@ export function documentReviewFocus(project: Project, previous?: Project, priorB
 /** Project approved content is reused only when the proposed wording is an exact existing rule. */
 export function assessDocumentFindings(project: Project, findings: Finding[], focus?: {acceptance_ids: string[]}) {
   const items = new Map(confirmed(project).map(item => [item.id, item]));
+  const unresolved = (status: string) => status === "OPEN" || status === "BLOCKING";
+  // Reviewers can refer to an existing open choice but cannot create one by
+  // linking a proposed feature to an otherwise valid acceptance criterion.
+  const pending = new Map<string, string[]>();
+  for (const question of project.open_questions.filter(question => unresolved(question.status)))
+    pending.set(question.id, question.affected_ids ?? []);
+  for (const item of project.items.filter(item => item.type === "decision" && unresolved(item.status) &&
+    item.decision_detail?.owner_selection === null)) {
+    pending.set(item.id, [...(item.links ?? []), ...item.decision_detail!.linked_requirements, ...item.decision_detail!.linked_flows]);
+  }
   const acceptance = focus && new Set(focus.acceptance_ids);
   const delivery_triage = {owner_choices: 0, verification: 0, follow_up: 0, reused: 0};
   const routed = findings.map(finding => {
@@ -92,11 +103,16 @@ export function assessDocumentFindings(project: Project, findings: Finding[], fo
       finding.affected_ids.some(id => id === criterion.id || criterion.links?.includes(id) || items.get(id)?.links?.includes(criterion.id));
     const basis = impact?.basis;
     const approved = basis && items.get(basis.item_id);
+    const decisionLinks = impact?.decision_id ? pending.get(impact.decision_id) : undefined;
+    const groundedChoice = tiedToAcceptance && criterion && basis && approved && finding.affected_ids.includes(approved.id) &&
+      (criterion.id === approved.id || criterion.links?.includes(approved.id) || approved.links?.includes(criterion.id)) &&
+      decisionLinks?.some(id => id === criterion.id || id === approved.id) &&
+      approved.statement.includes(basis.quote) && finding.evidence.some(citation => citation.quote.includes(basis.quote));
     const reuse = impact?.kind === "REUSE" && basis && finding.affected_ids.includes(basis.item_id) &&
       approved?.statement.split(/\r?\n/u).some(line => line.trim() === basis.quote.trim()) &&
       finding.suggestion.trim() === basis.quote.trim();
     let delivery_action: z.infer<typeof deliveryAction>;
-    if (impact?.kind === "PRODUCT_CHOICE" && tiedToAcceptance) {
+    if (impact?.kind === "PRODUCT_CHOICE" && groundedChoice) {
       delivery_action = "ASK_OWNER";
       delivery_triage.owner_choices++;
     } else if (finding.severity === "BLOCKING" || impact?.kind === "VERIFY" && tiedToAcceptance) {

@@ -1,10 +1,11 @@
-import type {Item, Project} from "../shared-types/domain.ts";
-import {explicitlyExcludesScope, withoutExplicitScopeExclusions} from "./scope-exclusions.ts";
+import type { Item,Project } from "../shared-types/domain.ts";
+import { explicitlyExcludesScope,withoutExplicitScopeExclusions } from "./scope-exclusions.ts";
 
 const active = (item: Item) => item.status !== "REJECTED" && item.status !== "SUPERSEDED";
 const paymentWords = /\b(?:payments?|checkout|charges?|refunds?|stripe|subscriptions?)\b|支付|付款|扣款|退款|收款|充值|内购|付费抽卡|收取(?:服务费|月费|年费)|(?:收取|执行|自动|启用|实现|开始|支持|进行|发起|本期|首期|平台|立即)(?:实际|真实)?收费/i;
 const legacyWords = /payment|billing|subscription|charge|refund|支付|账单|订阅|扣款|付款|收款|退款|充值/i;
 const failureWords = /payment fail|card declined|billing fail|charge fail|支付失败|扣款失败|付款失败|充值失败/i;
+const pairedFailure = /(支付|扣款|付款|充值)(?:结果|状态)?成功\s*(?:、|与|和|及|或|[／/])\s*失败/gu;
 
 function withoutInactivePayments(sentence: string, wholeOnly = false): string {
   if (/[?？]|是否|待定/u.test(sentence)) return sentence;
@@ -83,9 +84,11 @@ function currentPaymentText(item: Item): string {
 export function paymentScope(project: Project, wholeFinancialScopeDeferred: boolean) {
   const items = project.items.filter(active).filter(item => item.type !== "solution_blueprint");
   const exclusions = items.filter(paymentExclusion);
-  const failure = items.filter(item => item.status === "CONFIRMED" &&
-    ["functional_requirement", "acceptance_criterion", "decision"].includes(item.type) &&
-    failureWords.test(item.statement) && !/[?？]|是否|待定|后置|延期|排除|禁用|\b(?:defer|exclude|disable)|不(?:处理|支持|实现)(?:支付|扣款|付款|充值)失败|(?:无需|不需要).{0,12}(?:支付|扣款|付款|充值)失败|(?:payment|billing|charge) failure.{0,20}(?:not required|not handled)/i.test(item.statement));
+  const failure = items.filter(item => {
+    if (item.status !== "CONFIRMED" || !["functional_requirement", "acceptance_criterion", "decision"].includes(item.type)) return false;
+    const text = item.statement.replace(pairedFailure, "$1失败");
+    return failureWords.test(text) && !/[?？]|是否|待定|后置|延期|排除|禁用|\b(?:defer|exclude|disable)|不(?:处理|支持|实现)(?:支付|扣款|付款|充值)失败|(?:无需|不需要).{0,12}(?:支付|扣款|付款|充值)失败|(?:payment|billing|charge) failure.{0,20}(?:not required|not handled)/i.test(text);
+  });
   const current = wholeFinancialScopeDeferred ? [] : items.filter(item => !exclusions.includes(item) &&
     (paymentWords.test(currentPaymentText(item)) || !exclusions.length && legacyWords.test(currentPaymentText(item))));
   return {not_applicable: wholeFinancialScopeDeferred || exclusions.length > 0 && current.length === 0,

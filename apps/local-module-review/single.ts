@@ -1,25 +1,26 @@
-import {readFileSync, existsSync} from "node:fs";
-import {join, isAbsolute} from "node:path";
-import {randomUUID, createHash} from "node:crypto";
-import {z} from "zod";
-import {commandSchema} from "../../packages/shared-types/domain.ts";
-import {sourceSchema} from "../../packages/shared-types/domain.ts";
-import type {ProjectService} from "../../packages/core/project-service.ts";
-import {planBlueprintRefresh, previewOwnerAction} from "../../packages/core/project-service.ts";
-import {ownerReviewCommandSchema} from "../../packages/core/action-confirmation.ts";
-import {assessFeasibility} from "../../packages/core/solution-feasibility.ts";
-import type {Project, Command} from "../../packages/shared-types/domain.ts";
-import {requireCondition} from "../../packages/core/errors.ts";
-import {itemFingerprint, fingerprint, rejectSecrets} from "../../packages/core/validation.ts";
-import {batchReviewRequest, singleReviewRequest, policyReviewRequest} from "../mcp-server/contracts.ts";
-import {policyReview} from "../mcp-server/policy-review.ts";
-import {blueprintReview, quotedReviewText as quote} from "../mcp-server/blueprint-review.ts";
-import {readPending, writeRecord, sessionPattern, withReviewLock, nativeInterruption} from "./adapter.ts";
-import {issueHandlingSchema,handlingRecordSchema,issueHandlingSummary} from "../../packages/core/issue-handling.ts";
-import type {IssueHandling,IssueChoice} from "../../packages/core/issue-handling.ts";
-import {saveIssueDispositions} from "./issue-dispositions.ts";
-import {clarifyLocalPatchAcceptance} from "../../packages/core/risk-context.ts";
-import {queueConfirmedFormalReview} from "./automatic-formal-review.ts";
+import { createHash,randomUUID } from "node:crypto";
+import { existsSync,readFileSync } from "node:fs";
+import { isAbsolute,join } from "node:path";
+import { z } from "zod";
+import { ownerReviewCommandSchema } from "../../packages/core/action-confirmation.ts";
+import { requireCondition } from "../../packages/core/errors.ts";
+import type { IssueChoice,IssueHandling } from "../../packages/core/issue-handling.ts";
+import { handlingRecordSchema,issueHandlingSchema,issueHandlingSummary } from "../../packages/core/issue-handling.ts";
+import type { ProjectService } from "../../packages/core/project-service.ts";
+import { planBlueprintRefresh,previewOwnerAction } from "../../packages/core/project-service.ts";
+import { clarifyLocalPatchAcceptance } from "../../packages/core/risk-context.ts";
+import { assessFeasibility } from "../../packages/core/solution-feasibility.ts";
+import { fingerprint,itemFingerprint,rejectSecrets } from "../../packages/core/validation.ts";
+import type { Command,Project } from "../../packages/shared-types/domain.ts";
+import { commandSchema,sourceSchema } from "../../packages/shared-types/domain.ts";
+import { blueprintReview,quotedReviewText as quote } from "../mcp-server/blueprint-review.ts";
+import { batchReviewRequest,policyReviewRequest,singleReviewRequest } from "../mcp-server/contracts.ts";
+import { isUnchangedItemConfirmation } from "../mcp-server/item-review.ts";
+import { policyReview } from "../mcp-server/policy-review.ts";
+import { nativeInterruption,readPending,sessionPattern,withReviewLock,writeRecord } from "./adapter.ts";
+import { queueConfirmedFormalReview } from "./automatic-formal-review.ts";
+import { readAutomaticAuthority } from "./automatic-output-authority.ts";
+import { saveIssueDispositions } from "./issue-dispositions.ts";
 
 export const singlePendingSchema = z.strictObject({session_id: z.string().regex(sessionPattern), db_path: z.string(),
   project_id: z.string(), project_version: z.number().int().positive(), review_id: z.string().uuid(),
@@ -173,7 +174,7 @@ function buildAction(project: Project, raw: unknown, explicitRetractions = new S
 }
 
 export function createSingleReviewRouter(directory: string, dbPath: string, launchSession?: string, service?: ProjectService,
-  launchFormalReview = queueConfirmedFormalReview) {
+  launchFormalReview: (project: Project, database: string) => void = queueConfirmedFormalReview) {
   const resolve = (selected?: string) => {
     const session = selected ?? launchSession;
     requireCondition(session && sessionPattern.test(session), "CHAT_CONFIRMATION_SESSION_REQUIRED");
@@ -190,6 +191,7 @@ export function createSingleReviewRouter(directory: string, dbPath: string, laun
       requireCondition(new Set(handling.issues.map(i=>i.id)).size===rows.length,"DUPLICATE_ISSUE_ID");validateAfterCommit=true;}
     const editableRows:number[]=[],optionRows:{index:number;options:string[]}[]=[],confirmedTextRows:{index:number;statement:string}[]=[];
     const parsed = rows.map(row => batchReviewRequest.parse(row));
+    const reviewedRows: typeof parsed = [];
     const explicitRetractions = new Set(parsed.flatMap(row => row.operation === "xmi_mode_override_retract" ? [row.override_id] : []));
     let preview = project; const commands: Command[] = [], sections: string[] = [], targets = new Set<string>();
     for (const [index, original] of parsed.entries()) {
@@ -198,7 +200,8 @@ export function createSingleReviewRouter(directory: string, dbPath: string, laun
       requireCondition(original.operation !== "xmi_patch_apply", "BATCH_ACTION_NOT_SUPPORTED");
       const target = "item_id" in original ? "item:" + original.item_id : "override_id" in original ? "risk:" + original.override_id : "mode";
       requireCondition(!targets.has(target), "BATCH_DUPLICATE_TARGET"); targets.add(target);
-      requireCondition(original.operation !== "xmi_delivery_mode_select" || index === 0, "BATCH_MODE_MUST_BE_FIRST");
+      if (!handling && original.operation === "xmi_item_confirm" && isUnchangedItemConfirmation(project, original)) continue;
+      requireCondition(original.operation !== "xmi_delivery_mode_select" || reviewedRows.length === 0, "BATCH_MODE_MUST_BE_FIRST");
       const action = buildAction(preview, {...original, expected_version: preview.model_version}, explicitRetractions);
       const issue=handling?.issues[index];
       const item="item_id" in original?preview.items.find(i=>i.id===original.item_id):undefined;
@@ -232,9 +235,11 @@ export function createSingleReviewRouter(directory: string, dbPath: string, laun
       if(!(action.command.kind==="ITEM_TEXT_REVISED"&&item?.status==="CONFIRMED"&&action.command.statement===item.statement))
         preview = previewOwnerAction(preview, action.command);
       commands.push(action.command);
-      sections.push(`### ${index + 1}. ${"item_id" in original ? original.item_id : "override_id" in original ? original.override_id : "交付模式"}\n\n` +
+      reviewedRows.push(original);
+      sections.push(`### ${reviewedRows.length}. ${"item_id" in original ? original.item_id : "override_id" in original ? original.override_id : "交付模式"}\n\n` +
         action.content.replace("风险处置、就绪评估和最终导出仍单独审核。", "本清单列出的风险处置一并审核；就绪校验及最终导出仍按原流程办理。"));
     }
+    requireCondition(commands.length > 0, "ALREADY_CONFIRMED");
     for (const command of commands) if (command.kind === "SOLUTION_BLUEPRINT_APPROVED" || command.kind === "SOLUTION_BLUEPRINT_DELEGATED") {
       requireCondition(preview.items.find(i => i.id === command.item_id)?.blueprint_detail?.feasibility_fingerprint === assessFeasibility(preview).fingerprint,
         "BATCH_BLUEPRINT_DEPENDENCY_CHANGED");
@@ -247,11 +252,11 @@ export function createSingleReviewRouter(directory: string, dbPath: string, laun
     const continuation = {...(validateAfterCommit ? {validate_after_commit: true as const} : {}),
       ...(carryForward ? {preserve_blueprint_choices: true as const} : {}),
       ...(unifiedClosing ? {unified_closing: true as const} : {})};
-    const requestHash = fingerprint({project_id: project.project_id, project_version: project.model_version, requests: rows, ...continuation,
+    const requestHash = fingerprint({project_id: project.project_id, project_version: project.model_version, requests: reviewedRows, ...continuation,
       ...(handling?{issue_handling:handling}:{})});
     const old = readSingle(directory, session), reviewId = old?.status === "PENDING" && old.request_hash === requestHash ? old.review_id : randomUUID();
     const heading = handling?"## 审核问题处理清单\n" as const:"## 收尾确认清单\n" as const;
-    const text = heading + `清单编号：${reviewId}\n项目版本：${project.model_version}；本次 ${rows.length} 项，按以下顺序一次应用。\n\n` +
+    const text = heading + `清单编号：${reviewId}\n项目版本：${project.model_version}；本次 ${reviewedRows.length} 项，按以下顺序一次应用。\n\n` +
       sections.join("\n\n---\n\n") + "\n\n以上只包含本次明确列出的操作，不代表其他未决事项已经解决。各项仍分别保留确认事件和来源；任一项失败则整批不写入。" +
       (carryForward ? "\n这批修订沿用已采用蓝图的技术取舍。按上面展示的内容采用后，XMi 会核对技术与风险边界；符合时自动更新蓝图依据。改变技术取舍的内容请单独指出。" : "") +
       (validateAfterCommit ? "\n本批成功写入后，XMi 会在同一轮自动校验写入后的版本。校验结果单独报告。" : "") +
@@ -280,6 +285,8 @@ export function createSingleReviewRouter(directory: string, dbPath: string, laun
       requireCondition(!handling,"ISSUE_HANDLING_REQUIRES_BATCH");
       const single = singleReviewRequest.parse(raw);
       requireCondition(single.operation !== "xmi_patch_apply", "BLUEPRINT_DRAFT_AUTO_SAVE_REQUIRED");
+      if (single.operation === "xmi_item_confirm")
+        requireCondition(!isUnchangedItemConfirmation(project, single), "ALREADY_CONFIRMED");
       const {request, command, action, itemVersion, content, policyReview} = buildAction(project, single);
       if (command.kind === "MODE_OVERRIDE_RESOLVED" && command.replaces_override_ids?.length) {
         const row = {...single};
@@ -351,8 +358,8 @@ export function createSingleReviewRouter(directory: string, dbPath: string, laun
       } catch (error) {
         if (record.action !== "BATCH") writeRecord(directory,session+".single",{...record,command:null,status:"FAILED"}); throw error;
       }
-      if (record.unified_closing) {
-        try {project = service.reconcileForClosing(projectId, project.model_version, "confirmed:" + reviewId, []).project;}
+      if (record.unified_closing || record.validate_after_commit) {
+        try {project = service.reconcileForClosing(projectId, project.model_version, "confirmed:" + reviewId, [], true).project;}
         // The owner's decision is already committed; the next finalization resumes technical work.
         catch {process.stderr.write("XMI_POST_CONFIRMATION_RECONCILE_FAILED\n");}
       }
@@ -374,9 +381,9 @@ export function createSingleReviewRouter(directory: string, dbPath: string, laun
       if (result.validate_after_commit && service) {
         try {
           const project = service.get(projectId);
-          const approved = project.items.findLast(item => item.status === "CONFIRMED" && item.blueprint_detail);
-          if (project.model_version === result.model_version &&
-            (!result.unified_closing || approved?.blueprint_detail?.feasibility_fingerprint === assessFeasibility(project).fingerprint)) {
+          const authority = readAutomaticAuthority(directory, session);
+          const localOnly = authority?.allowed && authority.project === projectId && !authority.formal;
+          if (!localOnly && project.model_version === result.model_version) {
             launchFormalReview(project, dbPath);
           }
         } catch {process.stderr.write("XMI_FORMAL_REVIEW_LAUNCH_FAILED\n");}

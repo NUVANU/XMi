@@ -1,9 +1,9 @@
-import {ProjectService} from "../../packages/core/project-service.ts";
-import {MemoryProjectStore} from "../../packages/storage/memory.ts";
-import {SolutionService} from "../../packages/core/solution-service.ts";
-import {evaluateRisk, riskResolutionRevision} from "../../packages/core/completeness-service.ts";
-import {itemFingerprint, modeFingerprint} from "../../packages/core/validation.ts";
-import type {Item, Project} from "../../packages/shared-types/domain.ts";
+import { evaluateRisk,riskResolutionRevision } from "../../packages/core/completeness-service.ts";
+import { ProjectService } from "../../packages/core/project-service.ts";
+import { SolutionService } from "../../packages/core/solution-service.ts";
+import { itemFingerprint,modeFingerprint } from "../../packages/core/validation.ts";
+import type { Item,Project } from "../../packages/shared-types/domain.ts";
+import { MemoryProjectStore } from "../../packages/storage/memory.ts";
 
 export const reviewSource = {type: "owner_action" as const, ref: "fixture:spec-review"};
 const now = "2026-10-16T00:00:00.000Z";
@@ -40,12 +40,12 @@ export function reviewProject(financial = 0): Project {
 }
 
 /** Replayable synthetic state for MCP tests, never a real project or grant. */
-export function reviewProjectService() {
+export function reviewProjectService(mode: "FAST_DEVELOPMENT" | "PRODUCT_GRADE" = "FAST_DEVELOPMENT") {
   const store = new MemoryProjectStore(), service = new ProjectService(store), sample = reviewProject();
   let p = service.create({idempotency_key: "create", title: sample.title, idea: sample.items[0]!.statement, source_ref: reviewSource});
   const run = (command: unknown) => p = service.execute({project_id: p.project_id, expected_version: p.model_version,
     idempotency_key: `seed-${p.model_version}`, command}, "owner");
-  run({kind: "DELIVERY_MODE_SELECTED", mode: "FAST_DEVELOPMENT", reason: "fixture", fingerprint: modeFingerprint(p, "FAST_DEVELOPMENT", "fixture"),
+  run({kind: "DELIVERY_MODE_SELECTED", mode, reason: "fixture", fingerprint: modeFingerprint(p, mode, "fixture"),
     owner_action: {intent: "CONFIRM", source_ref: reviewSource}});
   run({kind: "ITEM_CONFIRMED", item_id: p.items[0]!.id, fingerprint: itemFingerprint(p.items[0]!), owner_action: {intent: "CONFIRM", source_ref: reviewSource}});
   for (const item of sample.items.slice(1).filter(i => i.type !== "solution_blueprint")) {

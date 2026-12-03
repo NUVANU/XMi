@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { InterviewService } from "../packages/core/interview-service.ts";
 import type { Project } from "../packages/shared-types/domain.ts";
 
@@ -40,6 +40,30 @@ test("M4 contradiction detection never overwrites confirmed state", () => {
   assert.equal(result.contradictions[0]!.confirmed_item_id, "PERM-1");
   assert.equal(p.items[0]!.statement, "Each customer can only access their own private workspace data");
   assert.equal(p.items[0]!.status, "CONFIRMED");
+});
+
+test("interview reuses exact confirmed same-module answers and isolates explicitly undecided intent", () => {
+  const scope = "玩法", known = "玩家一次只能带一把钥匙。", undecided = "我们还没决定是否要加入计时。",
+    newRule = "出口显示开门动画。";
+  const p = project([
+    item("REQ-KEY", "functional_requirement", known, "CONFIRMED", ["module:" + scope]),
+    item("ACTOR-ELSEWHERE", "actor", "用户可以查看主角资料。", "CONFIRMED", ["module:图鉴"]),
+  ]);
+  const before = structuredClone(p), source = {type: "conversation_turn" as const, ref: "turn-clarification"};
+  const restated = service.analyzeAnswer(p, known, source, scope);
+  assert.deepEqual(restated.reused_confirmed_item_ids, ["REQ-KEY"]);
+  assert.deepEqual(restated.candidates, []);
+  assert.deepEqual(restated.review_decisions, []);
+  assert.deepEqual(service.analyzeAnswer(p, known, source, "图鉴").reused_confirmed_item_ids, []);
+  const mixed = service.analyzeAnswer(p, [known, undecided, newRule].join("\n"), source, scope);
+  assert.deepEqual(mixed.reused_confirmed_item_ids, ["REQ-KEY"]);
+  assert.deepEqual(mixed.clarification_needed, [undecided]);
+  assert.deepEqual(mixed.candidates.map(candidate => [candidate.statement, candidate.status]), [[newRule, "PROPOSED"]]);
+  assert.deepEqual(mixed.review_decisions, []);
+  assert.deepEqual(p, before);
+
+  const condition = "付款结果暂时不确定时只查询原订单。";
+  assert.deepEqual(service.analyzeAnswer(p, condition, source, scope).candidates.map(candidate => candidate.statement), [condition]);
 });
 
 test("M4 deterministic ranking is mode aware and returns at most three questions", () => {

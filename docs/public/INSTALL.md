@@ -54,3 +54,7 @@ The generated Codex plugin now includes **Stop** and **UserPromptSubmit** hooks.
 ## 2026-11-25 source update / 最新源码
 
 Current source is V0.1.4. Download main or a checkout and record its commit; the fixed v0.1.3 Release is older. Review PreCompact/PostCompact in addition to the confirmation hooks before reconnecting. Optional Windows formal review requires trusted configuration and appropriate authorization; installing the plugin alone does not enable it. See [UPDATE-20261125.md](UPDATE-20261125.md) for configuration, privacy and rollback boundaries.
+
+## 2026-12-03 mainline / 本次主线
+
+Current public source: **V0.1.5**. Use main and record its commit. This generic edition excludes private-project repair adapters and real conversation locators; it does not replace their qualified private runtimes. XMi2 is not included. See [latest scope and upgrade boundaries](UPDATE-20261203.md).
